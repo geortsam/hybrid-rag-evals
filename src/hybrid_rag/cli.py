@@ -1,0 +1,206 @@
+"""Command line: ``hybrid-rag db migrate | ingest | search | serve | eval run | eval compare``."""
+
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from hybrid_rag import _async
+from hybrid_rag.config import Settings
+from hybrid_rag.domain.models import RetrievalQuery
+from hybrid_rag.factory import build_embedder, build_reranker, build_retriever, build_store
+from hybrid_rag.ingestion.loaders import load_paths
+from hybrid_rag.ingestion.pipeline import IngestionPipeline
+from hybrid_rag.observability.timing import TraceRecorder
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+db_app = typer.Typer(no_args_is_help=True)
+app.add_typer(db_app, name="db", help="Database administration.")
+eval_app = typer.Typer(no_args_is_help=True)
+app.add_typer(eval_app, name="eval", help="Evaluation harness.")
+
+
+@eval_app.command("run")
+def eval_run(
+    dataset: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    config: Annotated[
+        Path | None, typer.Option("--config", "-c", exists=True, dir_okay=False)
+    ] = None,
+    out: Annotated[Path, typer.Option(file_okay=False)] = Path("evals/reports"),
+    mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
+    cassette: Annotated[Path | None, typer.Option()] = None,
+    use_configured_store: Annotated[
+        bool,
+        typer.Option(help="Evaluate against HRAG_STORE__BACKEND (use a dedicated database)."),
+    ] = False,
+    fail_on_gate: Annotated[bool, typer.Option()] = True,
+) -> None:
+    """Run the golden dataset through the full pipeline; write JSON + Markdown reports."""
+    from hybrid_rag.evals.config_file import load_eval_config
+    from hybrid_rag.evals.dataset import load_dataset
+    from hybrid_rag.evals.report import render_markdown
+    from hybrid_rag.evals.runner import run_eval
+
+    if mode not in (None, "live", "record", "replay"):
+        raise typer.BadParameter("mode must be live, record or replay")
+    resolved = load_eval_config(
+        config, mode=mode, cassette_path=str(cassette) if cassette else None
+    )
+    corpus = load_dataset(dataset)
+
+    async def run() -> object:
+        store = await build_store(resolved.settings) if use_configured_store else None
+        try:
+            return await run_eval(
+                corpus, resolved.settings, resolved.eval, resolved.gate, store=store
+            )
+        finally:
+            if store is not None:
+                await store.close()
+
+    from hybrid_rag.evals.schemas import EvalReport
+
+    report = _async.run(run())
+    assert isinstance(report, EvalReport)
+    out.mkdir(parents=True, exist_ok=True)
+    stem = out / report.run_id
+    stem.with_suffix(".json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    markdown = render_markdown(report)
+    stem.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    typer.echo(markdown)
+    typer.echo(f"wrote {stem}.json and {stem}.md")
+    if fail_on_gate and not report.summary.gate_passed:
+        raise typer.Exit(code=1)
+
+
+@eval_app.command("calibrate")
+def eval_calibrate(
+    dataset: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    config: Annotated[
+        Path | None, typer.Option("--config", "-c", exists=True, dir_okay=False)
+    ] = None,
+    mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
+) -> None:
+    """Sweep the abstention threshold (one run with the gate disabled) and recommend one."""
+    from hybrid_rag.evals.config_file import load_eval_config
+    from hybrid_rag.evals.dataset import load_dataset
+    from hybrid_rag.evals.report import calibrate, render_calibration
+    from hybrid_rag.evals.runner import run_eval
+
+    resolved = load_eval_config(config, mode=mode)
+    s = resolved.settings
+    ungated = s.model_copy(
+        update={"abstention": s.abstention.model_copy(update={"min_rerank_score": 0.0})}
+    )
+    report = _async.run(run_eval(load_dataset(dataset), ungated, resolved.eval, resolved.gate))
+    typer.echo(render_calibration(calibrate(report)))
+
+
+@eval_app.command("compare")
+def eval_compare(
+    base: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    head: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+) -> None:
+    """Metric deltas between two JSON reports."""
+    from hybrid_rag.evals.report import compare_markdown
+    from hybrid_rag.evals.schemas import EvalReport
+
+    a = EvalReport.model_validate_json(base.read_text(encoding="utf-8"))
+    b = EvalReport.model_validate_json(head.read_text(encoding="utf-8"))
+    if a.settings_fingerprint == b.settings_fingerprint and a.dataset_version == b.dataset_version:
+        typer.echo("note: identical settings and dataset - deltas reflect code changes only")
+    typer.echo(compare_markdown(a, b))
+
+
+@db_app.command("migrate")
+def db_migrate(
+    migrations_dir: Annotated[Path, typer.Option(exists=True, file_okay=False)] = Path(
+        "migrations"
+    ),
+) -> None:
+    """Apply pending SQL migrations to HRAG_DATABASE__URL."""
+    from hybrid_rag.storage.migrations import migrate
+
+    s = Settings()
+    applied = _async.run(
+        migrate(
+            s.database.url,
+            migrations_dir,
+            embedding_model=s.embedding.model,
+            embedding_dim=s.embedding.dimensions,
+        )
+    )
+    typer.echo(json.dumps({"applied": applied}))
+
+
+@app.command()
+def ingest(
+    paths: Annotated[list[Path], typer.Argument(exists=True)],
+) -> None:
+    """Ingest files/directories (.md, .txt, .rst, .pdf). Idempotent per document."""
+    s = Settings()
+    if s.store.backend == "memory":
+        typer.secho(
+            "warning: memory backend - ingested data is lost on exit", err=True, fg="yellow"
+        )
+
+    async def run() -> None:
+        store = await build_store(s)
+        try:
+            pipeline = IngestionPipeline(store, build_embedder(s.embedding), s.chunking)
+            for outcome in await pipeline.ingest(load_paths(paths)):
+                typer.echo(outcome.model_dump_json())
+        finally:
+            await store.close()
+
+    _async.run(run())
+
+
+@app.command()
+def search(
+    question: str,
+    top_n: Annotated[int, typer.Option(min=1, max=50)] = 5,
+) -> None:
+    """Run hybrid retrieval only (no generation) and print scored candidates as JSON."""
+    s = Settings()
+
+    async def run() -> None:
+        store = await build_store(s)
+        try:
+            retriever = build_retriever(
+                s, store, build_embedder(s.embedding), build_reranker(s.reranker)
+            )
+            trace = TraceRecorder()
+            result = await retriever.retrieve(RetrievalQuery(text=question, top_n=top_n), trace)
+            typer.echo(
+                json.dumps(
+                    {
+                        "result": result.model_dump(mode="json"),
+                        "timings": [t.model_dump(mode="json") for t in trace.timings],
+                    },
+                    indent=2,
+                )
+            )
+        finally:
+            await store.close()
+
+    _async.run(run())
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option()] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8000,
+) -> None:
+    """Run the API with uvicorn on a psycopg-compatible event loop (works on Windows)."""
+    import uvicorn
+
+    from hybrid_rag.api.app import create_app
+
+    config = uvicorn.Config(create_app(), host=host, port=port, log_level="warning")
+    _async.run(uvicorn.Server(config).serve())
+
+
+if __name__ == "__main__":  # pragma: no cover
+    app()

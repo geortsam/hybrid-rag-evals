@@ -1,0 +1,348 @@
+"""Evaluation runner: ingest the golden corpus, answer every question through the real
+pipeline (retriever -> gate -> LLM -> citation verifier), and score the outcomes.
+
+The runner uses the same :class:`Container` wiring as the API, so what is measured is what
+is served. Retrieval is evaluated at ``max(k_values)`` candidates while the prompt is still
+capped by ``GenerationSettings.max_context_chunks``, so deeper recall@k does not change
+what the model sees.
+"""
+
+import asyncio
+import hashlib
+import json
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from hybrid_rag.api.container import Container
+from hybrid_rag.config import Settings
+from hybrid_rag.domain.models import Chunk, Stage
+from hybrid_rag.evals.cassette import Cassette, CassetteEmbedder, CassetteLLM, CassetteReranker
+from hybrid_rag.evals.dataset import EvalCorpus
+from hybrid_rag.evals.groundedness import judge_groundedness, lexical_groundedness
+from hybrid_rag.evals.metrics import (
+    abstention_metrics,
+    covers,
+    evidence_ranks,
+    mean,
+    percentile,
+    recall_at_k,
+    reciprocal_rank,
+    relevant_ranks,
+)
+from hybrid_rag.evals.report import evaluate_gate
+from hybrid_rag.evals.schemas import (
+    EvalConfig,
+    EvalGate,
+    EvalReport,
+    EvalSummary,
+    ExampleResult,
+    GoldenExample,
+    LatencyMetrics,
+    TagSummary,
+)
+from hybrid_rag.factory import (
+    build_embedder,
+    build_llm,
+    build_reranker,
+    llm_model_name,
+    reranker_name,
+)
+from hybrid_rag.observability.cost import PriceTable
+from hybrid_rag.observability.timing import TraceRecorder
+from hybrid_rag.providers.base import EmbeddingProvider, ProviderError, Reranker
+from hybrid_rag.providers.llm import LLMProvider
+from hybrid_rag.retrieval.hybrid import RetrievalError
+from hybrid_rag.storage.base import ChunkStore
+from hybrid_rag.storage.memory import InMemoryChunkStore
+
+_FINGERPRINT_EXCLUDE: dict[str, object] = {
+    k: {"api_key", "base_url", "timeout_s", "max_retries"} for k in ("embedding", "llm", "reranker")
+}
+
+
+def settings_fingerprint(settings: Settings) -> str:
+    """Everything that changes *results*; nothing operational (URLs, keys, timeouts)."""
+    data = settings.model_dump(
+        mode="json",
+        include={
+            "store",
+            "embedding",
+            "llm",
+            "reranker",
+            "retrieval",
+            "abstention",
+            "generation",
+            "chunking",
+        },
+        exclude=_FINGERPRINT_EXCLUDE,  # type: ignore[arg-type]
+    )
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def git_sha() -> str | None:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None if out.returncode == 0 else None
+
+
+@dataclass
+class Providers:
+    embedder: EmbeddingProvider
+    reranker: Reranker | None
+    llm: LLMProvider
+    cassette: Cassette | None = None
+
+
+def build_providers(settings: Settings, config: EvalConfig) -> Providers:
+    if config.mode == "live":
+        return Providers(
+            build_embedder(settings.embedding),
+            build_reranker(settings.reranker),
+            build_llm(settings.llm),
+        )
+    cassette = Cassette(Path(config.cassette_path), config.mode)
+    live = config.mode == "record"
+    embedder = build_embedder(settings.embedding) if live else None
+    reranker = build_reranker(settings.reranker) if live else None
+    llm = build_llm(settings.llm) if live else None
+    return Providers(
+        embedder=CassetteEmbedder(
+            embedder,
+            cassette,
+            model=settings.embedding.model,
+            dimensions=settings.embedding.dimensions,
+        ),
+        reranker=(
+            None
+            if (rname := reranker_name(settings.reranker)) is None
+            else CassetteReranker(reranker, cassette, name=rname)
+        ),
+        llm=CassetteLLM(llm, cassette, model=llm_model_name(settings.llm)),
+        cassette=cassette,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Scored:
+    result: ExampleResult
+    priced: bool
+
+
+async def _score_example(
+    example: GoldenExample,
+    container: Container,
+    corpus: EvalCorpus,
+    config: EvalConfig,
+    judge: LLMProvider | None,
+) -> _Scored:
+    trace = TraceRecorder(request_id=f"eval-{example.id}")
+    try:
+        outcome = await container.answerer.answer(example.question, top_n=config.max_k, trace=trace)
+    except (ProviderError, RetrievalError) as exc:
+        return _Scored(
+            ExampleResult(
+                example_id=example.id,
+                question=example.question,
+                answerable=example.answerable,
+                tags=example.tags,
+                retrieved_keys=(),
+                relevant_ranks=(),
+                recall_at_k={},
+                reciprocal_rank=0.0,
+                abstained=False,
+                abstention_correct=False,
+                groundedness=None,
+                citation_precision=None,
+                must_include_hit_rate=None,
+                answer_text="",
+                timings=tuple(trace.timings),
+                latency_ms=trace.elapsed_ms(),
+                cost_usd=0.0,
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+            priced=True,
+        )
+
+    ranked: list[Chunk] = [c.chunk for c in outcome.retrieval.candidates]
+    evidence = [(e.doc_id, corpus.span(e)) for e in example.evidence]
+    ev_ranks = evidence_ranks(ranked, evidence)
+    rel = relevant_ranks(ranked, evidence)
+    answer = outcome.answer
+    context = {c.chunk.key: c.chunk for c in outcome.context}
+    passages = {k: c.text for k, c in context.items()}
+
+    groundedness: float | None = None
+    if not answer.abstained:
+        if config.groundedness == "llm_judge" and judge is not None:
+            g = await judge_groundedness(answer, passages, judge, config.support_threshold)
+        else:
+            g = lexical_groundedness(answer, passages, config.support_threshold)
+        groundedness = g.score
+
+    citation_precision: float | None = None
+    if example.answerable and not answer.abstained and answer.citations:
+        cited = [context[c.key] for c in answer.citations if c.key in context]
+        hits = sum(1 for ch in cited if any(covers(ch, d, s) for d, s in evidence))
+        citation_precision = hits / len(answer.citations)
+
+    must_include: float | None = None
+    if example.answerable and example.must_include:
+        text = answer.text.casefold()
+        must_include = (
+            0.0
+            if answer.abstained
+            else sum(1 for m in example.must_include if m.casefold() in text)
+            / len(example.must_include)
+        )
+
+    return _Scored(
+        ExampleResult(
+            example_id=example.id,
+            question=example.question,
+            answerable=example.answerable,
+            tags=example.tags,
+            retrieved_keys=tuple(c.key for c in ranked),
+            relevant_ranks=tuple(rel),
+            recall_at_k=(
+                {k: recall_at_k(ev_ranks, k) for k in config.k_values} if example.answerable else {}
+            ),
+            reciprocal_rank=reciprocal_rank(rel[0] if rel else None) if example.answerable else 0.0,
+            retrieval_confidence=outcome.retrieval.confidence,
+            abstained=answer.abstained,
+            abstention_reason=answer.abstention_reason.value if answer.abstention_reason else None,
+            abstention_correct=answer.abstained != example.answerable,
+            groundedness=groundedness,
+            citation_precision=citation_precision,
+            must_include_hit_rate=must_include,
+            answer_text=answer.text,
+            timings=outcome.trace.timings,
+            latency_ms=outcome.trace.total_ms,
+            cost_usd=outcome.trace.cost.usd,
+        ),
+        priced=outcome.trace.cost.priced,
+    )
+
+
+def _stage_percentiles(results: list[ExampleResult], q: float) -> dict[str, float]:
+    per_stage: dict[str, list[float]] = {}
+    for r in results:
+        totals: dict[str, float] = {}
+        for t in r.timings:
+            totals[t.stage.value] = totals.get(t.stage.value, 0.0) + t.duration_ms
+        for stage, ms in totals.items():
+            per_stage.setdefault(stage, []).append(ms)
+    order = [s.value for s in Stage]
+    return {s: round(percentile(per_stage[s], q), 3) for s in sorted(per_stage, key=order.index)}
+
+
+def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> EvalSummary:
+    results = [s.result for s in scored]
+    ok = [r for r in results if r.error is None]
+    answerable = [r for r in ok if r.answerable]
+    answered = [r for r in ok if not r.abstained]
+
+    by_tag: dict[str, TagSummary] = {}
+    tags = sorted({t for r in ok for t in r.tags})
+    for tag in tags:
+        group = [r for r in ok if tag in r.tags]
+        ans = [r for r in group if r.answerable]
+        by_tag[tag] = TagSummary(
+            n=len(group),
+            recall_at_5=mean(r.recall_at_k[5] for r in ans if 5 in r.recall_at_k),
+            mrr=mean(r.reciprocal_rank for r in ans),
+            abstention_accuracy=mean(1.0 if r.abstention_correct else 0.0 for r in group) or 0.0,
+            groundedness=mean(r.groundedness for r in group if r.groundedness is not None),
+        )
+
+    latencies = [r.latency_ms for r in ok]
+    draft = EvalSummary(
+        n_examples=len(results),
+        n_answerable=sum(1 for r in results if r.answerable),
+        n_unanswerable=sum(1 for r in results if not r.answerable),
+        n_errors=len(results) - len(ok),
+        recall_at_k={k: mean(r.recall_at_k[k] for r in answerable) or 0.0 for k in config.k_values},
+        mrr=mean(r.reciprocal_rank for r in answerable) or 0.0,
+        groundedness=mean(r.groundedness for r in answered if r.groundedness is not None),
+        citation_precision=mean(
+            r.citation_precision for r in ok if r.citation_precision is not None
+        ),
+        must_include_hit_rate=mean(
+            r.must_include_hit_rate for r in ok if r.must_include_hit_rate is not None
+        ),
+        abstention=abstention_metrics([(r.answerable, r.abstained) for r in ok]),
+        latency=LatencyMetrics(
+            p50_ms=round(percentile(latencies, 50), 3),
+            p95_ms=round(percentile(latencies, 95), 3),
+            by_stage_p50_ms=_stage_percentiles(ok, 50),
+            by_stage_p95_ms=_stage_percentiles(ok, 95),
+        ),
+        total_cost_usd=round(sum(r.cost_usd for r in results), 8),
+        cost_priced=all(s.priced for s in scored),
+        by_tag=by_tag,
+        gate_passed=True,
+    )
+    failures = evaluate_gate(draft, gate)
+    return draft.model_copy(update={"gate_passed": not failures, "gate_failures": tuple(failures)})
+
+
+async def run_eval(
+    corpus: EvalCorpus,
+    settings: Settings,
+    config: EvalConfig,
+    gate: EvalGate,
+    *,
+    providers: Providers | None = None,
+    store: ChunkStore | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> EvalReport:
+    started = clock()
+    providers = providers or build_providers(settings, config)
+    store = store or InMemoryChunkStore(providers.embedder.dimensions)
+    container = Container.assemble(
+        settings,
+        store=store,
+        embedder=providers.embedder,
+        reranker=providers.reranker,
+        llm=providers.llm,
+        pricing=PriceTable.load(settings.pricing_file),
+    )
+    await container.ingestion.ingest(corpus.documents)
+    judge = providers.llm if config.groundedness == "llm_judge" else None
+
+    slots = asyncio.Semaphore(config.concurrency)
+
+    async def one(example: GoldenExample) -> _Scored:
+        async with slots:
+            return await _score_example(example, container, corpus, config, judge)
+
+    try:
+        scored = await asyncio.gather(*(one(e) for e in corpus.dataset.examples))
+    finally:
+        if providers.cassette is not None:
+            providers.cassette.save()
+
+    fingerprint = settings_fingerprint(settings)
+    return EvalReport(
+        run_id=f"{started:%Y%m%dT%H%M%SZ}-{fingerprint[:8]}",
+        started_at=started,
+        git_sha=git_sha(),
+        dataset=corpus.dataset.name,
+        dataset_version=corpus.dataset.version,
+        config=config,
+        gate=gate,
+        models={
+            "embedding": providers.embedder.model,
+            "reranker": providers.reranker.name if providers.reranker else "none",
+            "llm": providers.llm.model,
+        },
+        settings_fingerprint=fingerprint,
+        summary=summarize(list(scored), config, gate),
+        examples=tuple(sorted((s.result for s in scored), key=lambda r: r.example_id)),
+    )

@@ -1,0 +1,96 @@
+"""HTTP request/response DTOs. Thin wrappers over domain types; versioned under /v1."""
+
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from hybrid_rag.domain.models import (
+    ChunkId,
+    ChunkingConfig,
+    CitationVerification,
+    DocId,
+    DocumentIn,
+    GroundedAnswer,
+    IngestOutcome,
+    Metadata,
+    QueryTrace,
+    RetrievalComponent,
+    ScoredChunk,
+)
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class IngestRequest(ApiModel):
+    documents: Annotated[list[DocumentIn], Field(min_length=1, max_length=256)]
+    chunking: ChunkingConfig | None = Field(
+        default=None, description="Override server defaults for this batch."
+    )
+
+
+class IngestResponse(ApiModel):
+    documents: list[IngestOutcome]
+
+
+class QueryRequest(ApiModel):
+    question: str = Field(min_length=1, max_length=4000)
+    top_n: Annotated[int, Field(ge=1, le=20)] | None = None
+    filters: Metadata = Field(default_factory=dict)
+    min_rerank_score: Annotated[float, Field(ge=0.0, le=1.0)] | None = Field(
+        default=None, description="Per-request abstention threshold override."
+    )
+    include_trace: bool = True
+
+
+class SourceSnippet(ApiModel):
+    """A passage shown to the model. ``cited`` marks the ones the answer relies on."""
+
+    doc_id: DocId
+    chunk_id: ChunkId
+    title: str
+    section_path: tuple[str, ...]
+    text: str
+    char_start: int
+    char_end: int
+    rerank_score: float | None
+    cited: bool
+
+    @classmethod
+    def from_scored(cls, c: ScoredChunk, cited_keys: frozenset[str]) -> "SourceSnippet":
+        return cls(
+            doc_id=c.chunk.doc_id,
+            chunk_id=c.chunk.chunk_id,
+            title=c.chunk.doc_title,
+            section_path=c.chunk.section_path,
+            text=c.chunk.text,
+            char_start=c.chunk.char_start,
+            char_end=c.chunk.char_end,
+            rerank_score=c.rerank_score,
+            cited=c.chunk.key in cited_keys,
+        )
+
+
+class QueryResponse(ApiModel):
+    request_id: str
+    answer: GroundedAnswer
+    sources: list[SourceSnippet]
+    retrieval_confidence: float
+    degraded: list[RetrievalComponent] = Field(default_factory=list)
+    verification: CitationVerification | None = Field(
+        default=None, description="Absent when generation was skipped by the abstention gate."
+    )
+    trace: QueryTrace | None = None
+
+
+class RetrieveRequest(ApiModel):
+    question: str = Field(min_length=1, max_length=4000)
+    top_n: Annotated[int, Field(ge=1, le=50)] | None = None
+    filters: Metadata = Field(default_factory=dict)
+
+
+class ErrorResponse(ApiModel):
+    request_id: str
+    error: str
+    detail: str | None = None
