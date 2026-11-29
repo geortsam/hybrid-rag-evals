@@ -19,8 +19,10 @@ x-app-env: &app-env
 services:
   db:
     # ParadeDB = Postgres + pgvector + pg_search (true BM25 inside Postgres).
-    # Pin to a digest before production; the BM25 SQL is verified against it in Phase 2.
-    image: ${PARADEDB_IMAGE:-paradedb/paradedb:latest}
+    # Pinned by digest to the image the BM25 SQL and the parity tests were verified against
+    # (pg_search 0.27.1, pgvector 0.8.6, PostgreSQL 18.7). Upgrade on purpose: change it here
+    # and in tests/pg/conftest.py (a test checks they match), then run `pytest -m pg`.
+    image: ${PARADEDB_IMAGE:-paradedb/paradedb:0.27.1-pg18@sha256:5b4acb9de782433c2c990d2285dcc66db7bf85a1f3b2bc2025ac4660408193e3}
     environment:
       POSTGRES_USER: rag
       POSTGRES_PASSWORD: rag

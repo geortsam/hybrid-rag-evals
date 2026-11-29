@@ -11,7 +11,7 @@ from openai import AsyncOpenAI
 
 from hybrid_rag.config import EmbeddingSettings
 from hybrid_rag.domain.models import TokenUsage
-from hybrid_rag.providers.base import Embeddings, ProviderError
+from hybrid_rag.providers.base import Embeddings, ProviderError, reported_cost
 
 _PROVIDER = "openai_compatible"
 
@@ -41,6 +41,7 @@ class OpenAICompatibleEmbedder:
     def __init__(self, settings: EmbeddingSettings, client: AsyncOpenAI | None = None) -> None:
         self._s = settings
         key = settings.api_key.get_secret_value() if settings.api_key else None
+        self._owns_client = client is None
         self._client = client or make_client(
             settings.base_url, key, settings.timeout_s, settings.max_retries
         )
@@ -53,6 +54,11 @@ class OpenAICompatibleEmbedder:
     def dimensions(self) -> int:
         return self._s.dimensions
 
+    async def aclose(self) -> None:
+        """Close the HTTP client, but only one this adapter created itself."""
+        if self._owns_client:
+            await self._client.close()
+
     async def embed_documents(self, texts: Sequence[str]) -> Embeddings:
         return await self._embed([self._s.document_prefix + t for t in texts])
 
@@ -64,6 +70,7 @@ class OpenAICompatibleEmbedder:
             return Embeddings(vectors=[], usage=TokenUsage(model=self.model))
         vectors: list[list[float]] = []
         prompt_tokens = 0
+        costs: list[float | None] = []
         for start in range(0, len(texts), self._s.batch_size):
             batch = texts[start : start + self._s.batch_size]
             try:
@@ -86,6 +93,10 @@ class OpenAICompatibleEmbedder:
                 vectors.append(l2_normalize(item.embedding))
             if resp.usage is not None:
                 prompt_tokens += resp.usage.prompt_tokens
+            costs.append(reported_cost(resp.usage))
+        # A partial sum would understate spend; fall back to the price table instead.
+        cost = None if None in costs else sum(c for c in costs if c is not None)
         return Embeddings(
-            vectors=vectors, usage=TokenUsage(model=self.model, prompt_tokens=prompt_tokens)
+            vectors=vectors,
+            usage=TokenUsage(model=self.model, prompt_tokens=prompt_tokens, reported_cost_usd=cost),
         )

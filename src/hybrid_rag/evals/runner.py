@@ -11,14 +11,14 @@ import asyncio
 import hashlib
 import json
 import subprocess
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 from hybrid_rag.api.container import Container
 from hybrid_rag.config import Settings
-from hybrid_rag.domain.models import Chunk, Stage
+from hybrid_rag.domain.models import Chunk, Stage, TokenUsage
 from hybrid_rag.evals.cassette import Cassette, CassetteEmbedder, CassetteLLM, CassetteReranker
 from hybrid_rag.evals.dataset import EvalCorpus
 from hybrid_rag.evals.groundedness import judge_groundedness, lexical_groundedness
@@ -99,6 +99,13 @@ class Providers:
     llm: LLMProvider
     cassette: Cassette | None = None
 
+    async def aclose(self) -> None:
+        """Close network clients (HTTP pools) so nothing is left for the garbage collector."""
+        for component in (self.embedder, self.reranker, self.llm):
+            closer = getattr(component, "aclose", None)
+            if closer is not None:
+                await closer()
+
 
 def build_providers(settings: Settings, config: EvalConfig) -> Providers:
     if config.mode == "live":
@@ -133,6 +140,7 @@ def build_providers(settings: Settings, config: EvalConfig) -> Providers:
 class _Scored:
     result: ExampleResult
     priced: bool
+    cost_by_model: dict[str, float] = field(default_factory=dict)
 
 
 async def _score_example(
@@ -233,7 +241,17 @@ async def _score_example(
             cost_usd=outcome.trace.cost.usd,
         ),
         priced=outcome.trace.cost.priced,
+        cost_by_model=_cost_by_model(outcome.trace.usage, container.pricing),
     )
+
+
+def _cost_by_model(usages: Iterable[TokenUsage], pricing: PriceTable) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for u in usages:
+        cost = pricing.cost_of(u)
+        if cost is not None:
+            out[u.model] = out.get(u.model, 0.0) + cost
+    return out
 
 
 def _stage_percentiles(results: list[ExampleResult], q: float) -> dict[str, float]:
@@ -246,6 +264,14 @@ def _stage_percentiles(results: list[ExampleResult], q: float) -> dict[str, floa
             per_stage.setdefault(stage, []).append(ms)
     order = [s.value for s in Stage]
     return {s: round(percentile(per_stage[s], q), 3) for s in sorted(per_stage, key=order.index)}
+
+
+def _sum_costs(parts: Iterable[dict[str, float]]) -> dict[str, float]:
+    total: dict[str, float] = {}
+    for part in parts:
+        for model, usd in part.items():
+            total[model] = total.get(model, 0.0) + usd
+    return {m: round(v, 8) for m, v in sorted(total.items(), key=lambda kv: -kv[1])}
 
 
 def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> EvalSummary:
@@ -298,6 +324,7 @@ def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> Eval
         ),
         total_cost_usd=round(sum(r.cost_usd for r in results), 8),
         cost_priced=all(s.priced for s in scored),
+        cost_by_model_usd=_sum_costs(s.cost_by_model for s in scored),
         by_tag=by_tag,
         gate_passed=True,
     )
@@ -316,7 +343,24 @@ async def run_eval(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> EvalReport:
     started = clock()
+    owns_providers = providers is None
     providers = providers or build_providers(settings, config)
+    try:
+        return await _run(corpus, settings, config, gate, providers, store, started)
+    finally:
+        if owns_providers:
+            await providers.aclose()
+
+
+async def _run(
+    corpus: EvalCorpus,
+    settings: Settings,
+    config: EvalConfig,
+    gate: EvalGate,
+    providers: Providers,
+    store: ChunkStore | None,
+    started: datetime,
+) -> EvalReport:
     store = store or InMemoryChunkStore(providers.embedder.dimensions)
     container = Container.assemble(
         settings,

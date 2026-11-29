@@ -52,7 +52,7 @@ async def test_answerable_question_gets_a_verified_cited_answer(
     assert "billing:c0000" in {c.chunk.key for c in out.context}
     stages = [t.stage for t in out.trace.timings]
     assert Stage.GENERATE in stages and Stage.VERIFY_CITATIONS in stages
-    assert {u.model for u in out.trace.usage} == {"fake-hashing", "fake-extractive"}
+    assert {u.model for u in out.trace.usage} == {"fake-hashing", "fake-overlap", "fake-extractive"}
     assert out.trace.cost.priced and out.trace.cost.usd == 0.0
     assert out.trace.total_ms >= max(t.duration_ms for t in out.trace.timings)
 
@@ -174,7 +174,12 @@ async def test_uncited_sentences_are_repaired(retriever: HybridRetriever) -> Non
     assert v.dropped_sentences == 0 and v.clean
     repair = llm.calls[1]
     assert [m.role for m in repair] == ["system", "user", "assistant", "user"]
-    assert repair[:2] == llm.calls[0] and repair[2].content == SPLIT
+    assert repair[0] == llm.calls[0][0] and repair[2].content == SPLIT
+    original = [k for k, _ in parse_user_message(llm.calls[0][1].content)[1]]
+    shown = [k for k, _ in parse_user_message(repair[1].content)[1]]
+    # The answer cites billing:c0000; the repair sees that plus the two top-ranked passages.
+    assert shown == [k for i, k in enumerate(original) if i < 2 or k == "billing:c0000"]
+    assert parse_user_message(repair[1].content)[0] == ANSWERABLE
     assert "- Refunds are handled by billing." in repair[3].content
     assert "They go to" not in repair[3].content  # only the uncited sentence is listed
     stages = [t.stage for t in out.trace.timings]
@@ -252,3 +257,34 @@ async def test_repairs_continue_from_the_latest_answer_up_to_the_limit(
     assert len(capped.calls) == 2
     assert out.verification is not None and out.verification.repaired
     assert out.verification.dropped_sentences == 1
+
+
+class HiddenCiter:
+    """First answer leaves a sentence uncited; the repair cites a passage it was not shown."""
+
+    def __init__(self) -> None:
+        self.original: list[str] = []
+
+    def __call__(self, messages: Sequence[ChatMessage]) -> str:
+        shown = [k for k, _ in parse_user_message(messages[1].content)[1]]
+        if len(messages) == 2:
+            self.original = shown
+            return f"Billing handles refunds. They go back [{shown[0]}]."
+        hidden = next(k for k in self.original if k not in shown)
+        return f"Billing handles refunds [{hidden}]. They go back [{shown[0]}]."
+
+
+async def test_a_repair_may_only_cite_passages_it_was_shown(retriever: HybridRetriever) -> None:
+    respond = HiddenCiter()
+    llm = ScriptedLLM(respond)
+    out = await make(retriever, llm, citation_repair_extra_sources=1).answer(ANSWERABLE)
+    assert len(respond.original) > 2  # the trim really hid some passages
+    v = out.verification
+    assert v is not None and v.repair_attempts == 1 and not v.repaired  # hidden id rejected
+    assert "Billing handles refunds" not in out.answer.text
+
+
+async def test_repair_can_be_given_the_full_context(retriever: HybridRetriever) -> None:
+    llm = ScriptedLLM([SPLIT, FIXED])
+    await make(retriever, llm, citation_repair_extra_sources=50).answer(ANSWERABLE)
+    assert llm.calls[1][:2] == llm.calls[0]

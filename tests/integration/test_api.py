@@ -95,7 +95,7 @@ async def test_answerable_query_returns_cited_answer(client: httpx.AsyncClient) 
         "rerank",
         "generate",
     } <= stages
-    assert body["trace"]["cost"] == {"usd": 0.0, "priced": True}
+    assert body["trace"]["cost"] == {"usd": 0.0, "priced": True, "reported_usd": 0.0}
     assert r.headers["x-request-id"] == body["request_id"] == body["trace"]["request_id"]
 
 

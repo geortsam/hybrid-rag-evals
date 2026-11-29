@@ -9,7 +9,7 @@ import math
 from collections.abc import Sequence
 
 from hybrid_rag.domain.models import TokenUsage
-from hybrid_rag.providers.base import Embeddings, ProviderError
+from hybrid_rag.providers.base import Embeddings, ProviderError, Reranked
 from hybrid_rag.text import STOPWORDS, content_terms, word_tokens
 
 
@@ -84,11 +84,10 @@ class OverlapReranker:
     def name(self) -> str:
         return "fake-overlap"
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    async def score(self, query: str, passages: Sequence[str]) -> Reranked:
         if self.fail_next:
             self.fail_next = False
             raise ProviderError("fake", "simulated reranker outage")
         q = content_terms(query)
-        if not q:
-            return [0.0 for _ in passages]
-        return [len(q & content_terms(p)) / len(q) for p in passages]
+        scores = [len(q & content_terms(p)) / len(q) if q else 0.0 for p in passages]
+        return Reranked(scores=scores, usage=TokenUsage(model=self.name))

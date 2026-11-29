@@ -79,6 +79,11 @@ class GenerationSettings(_Section):
         "to this many times to re-cite its answer. A repair is verified as strictly as the "
         "original and only used if it loses fewer sentences. 0 disables repairs.",
     )
+    citation_repair_extra_sources: Annotated[int, Field(ge=0, le=50)] = Field(
+        default=2,
+        description="A repair call sees the passages the answer already cites plus this many "
+        "top-ranked ones, not the whole context. Set it to max_context_chunks to resend all.",
+    )
     max_concurrency: Annotated[int, Field(ge=1, le=1024)] = Field(
         default=8, description="Concurrent LLM calls per process (protects local GPU servers)."
     )

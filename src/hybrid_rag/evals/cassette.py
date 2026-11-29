@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hybrid_rag.domain.models import TokenUsage
-from hybrid_rag.providers.base import EmbeddingProvider, Embeddings, Reranker
+from hybrid_rag.providers.base import EmbeddingProvider, Embeddings, Reranked, Reranker
 from hybrid_rag.providers.llm import ChatMessage, Completion, LLMProvider
 
 CassetteMode = Literal["record", "replay"]
@@ -76,6 +76,12 @@ class Cassette:
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+async def _close(inner: object | None) -> None:
+    closer = getattr(inner, "aclose", None)
+    if closer is not None:
+        await closer()
+
+
 class CassetteEmbedder:
     def __init__(
         self, inner: EmbeddingProvider | None, cassette: Cassette, *, model: str, dimensions: int
@@ -84,6 +90,9 @@ class CassetteEmbedder:
         self._c = cassette
         self._model = inner.model if inner else model
         self._dims = inner.dimensions if inner else dimensions
+
+    async def aclose(self) -> None:
+        await _close(self._inner)
 
     @property
     def model(self) -> str:
@@ -123,18 +132,27 @@ class CassetteReranker:
         self._c = cassette
         self._name = inner.name if inner else name
 
+    async def aclose(self) -> None:
+        await _close(self._inner)
+
     @property
     def name(self) -> str:
         return self._name
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    async def score(self, query: str, passages: Sequence[str]) -> Reranked:
         payload = {"model": self._name, "query": query, "passages": list(passages)}
         hit = self._c.lookup("rerank", payload)
         if hit is None:
             assert self._inner is not None
-            hit = {"scores": await self._inner.score(query, passages)}
+            fresh = await self._inner.score(query, passages)
+            hit = {"scores": fresh.scores, "usage": _usage_dump(fresh.usage)}
             self._c.put("rerank", payload, hit)
-        return [float(s) for s in hit["scores"]]
+        if "usage" not in hit:
+            # Silently replaying zero usage would understate cost; make the gap visible.
+            raise CassetteMissError(
+                "rerank entry was recorded without usage; re-record it or migrate the cassette"
+            )
+        return Reranked(scores=[float(s) for s in hit["scores"]], usage=TokenUsage(**hit["usage"]))
 
 
 class CassetteLLM:
@@ -142,6 +160,9 @@ class CassetteLLM:
         self._inner = inner
         self._c = cassette
         self._model = inner.model if inner else model
+
+    async def aclose(self) -> None:
+        await _close(self._inner)
 
     @property
     def model(self) -> str:

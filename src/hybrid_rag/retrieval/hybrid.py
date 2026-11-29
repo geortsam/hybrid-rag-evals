@@ -109,9 +109,11 @@ class HybridRetriever:
         if self._reranker is not None and fused:
             try:
                 with trace.stage(Stage.RERANK):
-                    rerank_scores = await self._reranker.score(
+                    reranked = await self._reranker.score(
                         query.text, [by_key[f.key].chunk.contextual_text() for f in fused]
                     )
+                trace.add_usage(reranked.usage)
+                rerank_scores = reranked.scores
                 if len(rerank_scores) != len(fused):
                     raise ProviderError(self._reranker.name, "score count mismatch")
             except ProviderError:

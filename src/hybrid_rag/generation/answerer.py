@@ -28,6 +28,7 @@ from hybrid_rag.generation.prompts import (
     Prompt,
     build_prompt,
     build_repair_messages,
+    repair_context,
     select_context,
 )
 from hybrid_rag.observability.cost import PriceTable
@@ -131,8 +132,16 @@ class GroundedAnswerer:
             and attempts < self._gen.citation_repair_attempts
         ):
             attempts += 1
+            shown = build_prompt(
+                prompt.question,
+                repair_context(
+                    prompt.context,
+                    {c.key for c in answer.citations},
+                    self._gen.citation_repair_extra_sources,
+                ),
+            )
             messages = build_repair_messages(
-                prompt, raw, uncited_sentences(raw, prompt.context_keys)
+                shown, raw, uncited_sentences(raw, prompt.context_keys)
             )
             try:
                 async with self._slots:
@@ -143,9 +152,10 @@ class GroundedAnswerer:
                 break
             trace.add_usage(fixed.usage)
             with trace.stage(Stage.VERIFY_CITATIONS):
+                # Only passages shown in the repair call count as valid citations.
                 candidate, checked = verify_answer(
                     fixed.text,
-                    prompt.context_keys,
+                    shown.context_keys,
                     policy=self._gen.uncited_sentence_policy,
                     finish_reason=fixed.finish_reason,
                 )

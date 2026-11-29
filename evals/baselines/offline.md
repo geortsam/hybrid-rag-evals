@@ -1,8 +1,8 @@
-# Eval report `20261129T125113Z-2b016be3`
+# Eval report `20261129T134115Z-5f4188e1`
 
 - Dataset: **orbitra-golden** v1.0 (46 examples: 34 answerable, 12 unanswerable)
 - Models: embedding `fake-hashing`, reranker `fake-overlap`, LLM `fake-extractive`
-- Mode: `live` - groundedness: `lexical` - settings fingerprint `2b016be3b10027b4` - git `2ea93cc`
+- Mode: `live` - groundedness: `lexical` - settings fingerprint `5f4188e1b9b6366b` - git `8518cb7`
 - Gate: **PASSED**
 
 ## Summary
@@ -22,20 +22,28 @@
 | Abstention accuracy | 0.717 |
 | Abstention precision / recall | 0.476 / 0.833 |
 | False abstention rate | 0.324 |
-| Latency p50 / p95 (ms) | 2.7 / 4.0 |
+| Latency p50 / p95 (ms) | 2.9 / 4.3 |
 | Total cost | $0.0000 |
+
+## Cost by model
+
+| Model | USD |
+|---|---|
+| `fake-hashing` | $0.0000 |
+| `fake-overlap` | $0.0000 |
+| `fake-extractive` | $0.0000 |
 
 ## Latency by stage (ms)
 
 | Stage | p50 | p95 |
 |---|---|---|
-| embed_query | 0.07 | 0.09 |
-| retrieve_dense | 0.04 | 0.07 |
-| retrieve_lexical | 0.04 | 0.07 |
+| embed_query | 0.07 | 0.10 |
+| retrieve_dense | 0.05 | 0.09 |
+| retrieve_lexical | 0.04 | 0.08 |
 | fuse | 0.12 | 0.14 |
-| rerank | 0.28 | 0.31 |
+| rerank | 0.29 | 0.33 |
 | generate | 0.22 | 0.25 |
-| verify_citations | 0.06 | 0.09 |
+| verify_citations | 0.06 | 0.10 |
 
 ## By tag
 

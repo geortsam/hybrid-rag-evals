@@ -76,6 +76,8 @@ def query_event(
         agg = tokens.setdefault(u.model, {"prompt": 0, "completion": 0})
         agg["prompt"] += u.prompt_tokens
         agg["completion"] += u.completion_tokens
+        if u.search_units:
+            agg["search_units"] = agg.get("search_units", 0) + u.search_units
     event: dict[str, Any] = {
         **question_fields(question, include_question_text),
         "abstained": answer.abstained,
@@ -88,6 +90,7 @@ def query_event(
         "latency_ms": {"total": round(trace.total_ms, 3), **stage_ms},
         "tokens": tokens,
         "cost_usd": trace.cost.usd,
+        "cost_reported_usd": trace.cost.reported_usd,
         "cost_priced": trace.cost.priced,
     }
     if verification is not None:

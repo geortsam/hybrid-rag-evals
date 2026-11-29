@@ -5,6 +5,7 @@ import pytest
 from hybrid_rag.config import RetrievalSettings
 from hybrid_rag.domain.models import Metadata, RetrievalQuery, Stage
 from hybrid_rag.observability.timing import TraceRecorder
+from hybrid_rag.providers.base import Reranked
 from hybrid_rag.providers.fakes import HashingEmbedder, OverlapReranker
 from hybrid_rag.retrieval.fusion import max_rrf_score
 from hybrid_rag.retrieval.hybrid import HybridRetriever
@@ -135,7 +136,7 @@ class RecordingReranker(OverlapReranker):
         super().__init__()
         self.seen: list[int] = []
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    async def score(self, query: str, passages: Sequence[str]) -> Reranked:
         self.seen.append(len(passages))
         return await super().score(query, passages)
 
@@ -164,7 +165,7 @@ async def test_trace_records_every_stage_and_usage(retriever: HybridRetriever) -
         Stage.RERANK,
     }
     assert all(t.duration_ms >= 0 for t in trace.timings)
-    assert [u.model for u in trace.usage] == ["fake-hashing"]
+    assert [u.model for u in trace.usage] == ["fake-hashing", "fake-overlap"]
 
 
 async def test_empty_store_returns_no_candidates(
