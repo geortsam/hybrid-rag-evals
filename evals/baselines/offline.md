@@ -1,8 +1,8 @@
-# Eval report `20261129T024812Z-437134c2`
+# Eval report `20261129T125113Z-2b016be3`
 
 - Dataset: **orbitra-golden** v1.0 (46 examples: 34 answerable, 12 unanswerable)
 - Models: embedding `fake-hashing`, reranker `fake-overlap`, LLM `fake-extractive`
-- Mode: `live` - groundedness: `lexical` - settings fingerprint `437134c2d8b24770` - git `n/a`
+- Mode: `live` - groundedness: `lexical` - settings fingerprint `2b016be3b10027b4` - git `2ea93cc`
 - Gate: **PASSED**
 
 ## Summary
@@ -17,23 +17,25 @@
 | Groundedness | 1.000 |
 | Citation precision | 0.826 |
 | Answer fact hit rate (must_include) | 0.647 |
+| Answers that lost an uncited sentence | 0.000 |
+| Answers that needed a citation repair call | 0.000 |
 | Abstention accuracy | 0.717 |
 | Abstention precision / recall | 0.476 / 0.833 |
 | False abstention rate | 0.324 |
-| Latency p50 / p95 (ms) | 2.8 / 4.6 |
+| Latency p50 / p95 (ms) | 2.7 / 4.0 |
 | Total cost | $0.0000 |
 
 ## Latency by stage (ms)
 
 | Stage | p50 | p95 |
 |---|---|---|
-| embed_query | 0.07 | 0.11 |
-| retrieve_dense | 0.05 | 0.09 |
-| retrieve_lexical | 0.04 | 0.08 |
-| fuse | 0.12 | 0.19 |
-| rerank | 0.28 | 0.36 |
-| generate | 0.23 | 0.36 |
-| verify_citations | 0.06 | 0.11 |
+| embed_query | 0.07 | 0.09 |
+| retrieve_dense | 0.04 | 0.07 |
+| retrieve_lexical | 0.04 | 0.07 |
+| fuse | 0.12 | 0.14 |
+| rerank | 0.28 | 0.31 |
+| generate | 0.22 | 0.25 |
+| verify_citations | 0.06 | 0.09 |
 
 ## By tag
 

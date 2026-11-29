@@ -7,7 +7,13 @@ from hybrid_rag.domain.models import (
     CitationVerification,
     GroundedAnswer,
 )
-from hybrid_rag.generation.citations import Policy, is_abstention, split_sentences, verify_answer
+from hybrid_rag.generation.citations import (
+    Policy,
+    is_abstention,
+    split_sentences,
+    uncited_sentences,
+    verify_answer,
+)
 
 CTX = frozenset({"billing:c0000", "billing:c0001", "errors:c0000"})
 
@@ -153,3 +159,20 @@ def test_split_sentences() -> None:
 def test_is_abstention() -> None:
     assert is_abstention("Sorry - INSUFFICIENT evidence in the provided documents.")
     assert not is_abstention("There is sufficient evidence.")
+
+
+def test_uncited_sentences_lists_exactly_what_would_be_dropped() -> None:
+    raw = (
+        "Billing handles refunds. They go back [billing:c0000]. Refunds are instant [x:c0009]. "
+        "Insufficient evidence in the provided documents"
+    )
+    assert uncited_sentences(raw, CTX) == ["Billing handles refunds.", "Refunds are instant."]
+    _, check = v(raw)
+    assert check.dropped_sentences == len(uncited_sentences(raw, CTX))
+    assert uncited_sentences("All good [billing:c0000].", CTX) == []
+
+
+def test_one_citation_covers_only_the_sentence_it_ends() -> None:
+    answer, check = v("Bank transfers need an annual contract. Cards are accepted [billing:c0000].")
+    assert answer.text == "Cards are accepted [billing:c0000]."
+    assert check.dropped_sentences == 1

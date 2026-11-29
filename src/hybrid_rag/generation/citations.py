@@ -12,6 +12,10 @@
    citation. Policy ``reject``: any such problem abstains the whole answer.
 4. If nothing survives, abstain - ``model_abstained`` when the model used the abstention
    phrase, otherwise ``citation_verification_failed``.
+
+A citation covers only the sentence it ends. :class:`~hybrid_rag.generation.answerer.
+GroundedAnswerer` can ask the model to re-cite uncited sentences; the result goes through
+this same check, so a repair never loosens what counts as grounded.
 """
 
 import re
@@ -133,13 +137,7 @@ def _dedupe(citations: list[Citation]) -> tuple[Citation, ...]:
     return tuple({c.key: c for c in citations}.values())
 
 
-def verify_answer(
-    raw: str,
-    context_keys: Collection[str],
-    *,
-    policy: Policy = "drop",
-    finish_reason: str | None = None,
-) -> tuple[GroundedAnswer, CitationVerification]:
+def _analyse(raw: str, context_keys: Collection[str]) -> tuple[_Classifier, list[_Sentence]]:
     classifier = _Classifier(context_keys)
     sentences: list[_Sentence] = []
     for line, text in split_sentences(raw):
@@ -155,9 +153,33 @@ def verify_answer(
             prev.text = _tidy(f"{prev.text} {''.join(f'[{c.key}]' for c in s.valid)}")
             continue
         sentences.append(s)
+    return classifier, sentences
 
+
+def _is_uncited(s: _Sentence) -> bool:
+    return s.substantive and not s.valid and not s.abstention
+
+
+def uncited_sentences(raw: str, context_keys: Collection[str]) -> list[str]:
+    """The substantive sentences :func:`verify_answer` would drop (invalid citations removed).
+
+    Used to ask the model for a repair. Deliberately not part of :class:`CitationVerification`,
+    which is returned to API clients: these sentences are unverified text.
+    """
+    _, sentences = _analyse(raw, context_keys)
+    return [s.text for s in sentences if _is_uncited(s)]
+
+
+def verify_answer(
+    raw: str,
+    context_keys: Collection[str],
+    *,
+    policy: Policy = "drop",
+    finish_reason: str | None = None,
+) -> tuple[GroundedAnswer, CitationVerification]:
+    classifier, sentences = _analyse(raw, context_keys)
     kept = [s for s in sentences if s.substantive and s.valid and not s.abstention]
-    dropped = sum(1 for s in sentences if s.substantive and not s.valid and not s.abstention)
+    dropped = sum(1 for s in sentences if _is_uncited(s))
     model_abstained = is_abstention(raw)
     verification = CitationVerification(
         policy=policy,

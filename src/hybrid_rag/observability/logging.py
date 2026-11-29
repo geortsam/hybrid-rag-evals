@@ -98,5 +98,7 @@ def query_event(
             "removed_citations": len(verification.removed_citations),
             "model_abstained": verification.model_abstained,
             "finish_reason": verification.finish_reason,
+            "repair_attempts": verification.repair_attempts,
+            "repaired": verification.repaired,
         }
     return event

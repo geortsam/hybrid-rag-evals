@@ -1,4 +1,4 @@
-# Abstention threshold calibration: OpenRouter models (2026-11-29)
+# Abstention threshold calibration: OpenRouter models (2026-11-29, with citation repair)
 
 One run per model with the gate disabled (`min_rerank_score = 0`), then an exact sweep. The
 three tables are identical: every model abstains on all 12 unanswerable questions and answers
@@ -31,7 +31,6 @@ all 34 answerable ones, so only retrieval confidence moves the curve. Reproduce 
 | 0.95 | 0.304 | 0.273 | 1.000 | 0.941 | 96% |
 | 1.00 | 0.261 | 0.261 | 1.000 | 1.000 | 100% |
 
-
 ## haiku-5.5
 
 | min_rerank_score | Accuracy | Abstention precision | Abstention recall | False abstention | LLM calls skipped |
@@ -58,7 +57,6 @@ all 34 answerable ones, so only retrieval confidence moves the curve. Reproduce 
 | 0.95 | 0.304 | 0.273 | 1.000 | 0.941 | 96% |
 | 1.00 | 0.261 | 0.261 | 1.000 | 1.000 | 100% |
 
-
 ## llama-3.1-8b
 
 | min_rerank_score | Accuracy | Abstention precision | Abstention recall | False abstention | LLM calls skipped |
@@ -84,4 +82,3 @@ all 34 answerable ones, so only retrieval confidence moves the curve. Reproduce 
 | 0.90 | 0.543 | 0.364 | 1.000 | 0.618 | 72% |
 | 0.95 | 0.304 | 0.273 | 1.000 | 0.941 | 96% |
 | 1.00 | 0.261 | 0.261 | 1.000 | 1.000 | 100% |
-

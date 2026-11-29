@@ -4,6 +4,8 @@ retrieve ─► pre-generation gate ─(abstain: no LLM call)
                  │ pass
                  ▼
           budgeted context ─► LLM ─► citation verification ─► GroundedAnswer
+                                ▲              │ uncited sentences would be dropped
+                                └── repair ◄───┘ (bounded; same verification)
 """
 
 import asyncio
@@ -21,12 +23,21 @@ from hybrid_rag.domain.models import (
     Stage,
 )
 from hybrid_rag.generation.abstention import pre_generation_gate
-from hybrid_rag.generation.citations import abstain, verify_answer
-from hybrid_rag.generation.prompts import build_prompt, select_context
+from hybrid_rag.generation.citations import abstain, uncited_sentences, verify_answer
+from hybrid_rag.generation.prompts import (
+    Prompt,
+    build_prompt,
+    build_repair_messages,
+    select_context,
+)
 from hybrid_rag.observability.cost import PriceTable
+from hybrid_rag.observability.logging import get_logger
 from hybrid_rag.observability.timing import TraceRecorder
+from hybrid_rag.providers.base import ProviderError
 from hybrid_rag.providers.llm import LLMProvider
 from hybrid_rag.retrieval.hybrid import Retriever
+
+log = get_logger("hybrid_rag.answerer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +104,59 @@ class GroundedAnswerer:
                 policy=self._gen.uncited_sentence_policy,
                 finish_reason=completion.finish_reason,
             )
+        answer, verification = await self._repair(
+            prompt, completion.text, answer, verification, trace
+        )
         return self._outcome(answer, retrieval, context, verification, trace)
+
+    async def _repair(
+        self,
+        prompt: Prompt,
+        raw: str,
+        answer: GroundedAnswer,
+        verification: CitationVerification,
+        trace: TraceRecorder,
+    ) -> tuple[GroundedAnswer, CitationVerification]:
+        """Ask the model to re-cite sentences the check would drop; keep a repair only if it
+        verifies with fewer dropped sentences and is still an answer.
+
+        Repairs are best-effort: a failed repair call serves the already-verified answer
+        instead of failing the request.
+        """
+        attempts = 0
+        repaired = False
+        while (
+            verification.dropped_sentences > 0
+            and not verification.model_abstained
+            and attempts < self._gen.citation_repair_attempts
+        ):
+            attempts += 1
+            messages = build_repair_messages(
+                prompt, raw, uncited_sentences(raw, prompt.context_keys)
+            )
+            try:
+                async with self._slots:
+                    with trace.stage(Stage.REPAIR_CITATIONS):
+                        fixed = await self._llm.complete(messages)
+            except ProviderError as exc:
+                log.warning("citation_repair_failed", error=str(exc), attempt=attempts)
+                break
+            trace.add_usage(fixed.usage)
+            with trace.stage(Stage.VERIFY_CITATIONS):
+                candidate, checked = verify_answer(
+                    fixed.text,
+                    prompt.context_keys,
+                    policy=self._gen.uncited_sentence_policy,
+                    finish_reason=fixed.finish_reason,
+                )
+            if candidate.abstained or checked.dropped_sentences >= verification.dropped_sentences:
+                break
+            answer, verification, raw, repaired = candidate, checked, fixed.text, True
+        if attempts == 0:
+            return answer, verification
+        return answer, verification.model_copy(
+            update={"repair_attempts": attempts, "repaired": repaired}
+        )
 
     def _outcome(
         self,

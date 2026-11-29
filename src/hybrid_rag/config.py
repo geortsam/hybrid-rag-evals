@@ -73,6 +73,12 @@ class GenerationSettings(_Section):
         description="drop: remove uncited sentences and invalid citations, keep the rest. "
         "reject: any uncited claim or invalid citation turns the answer into an abstention.",
     )
+    citation_repair_attempts: Annotated[int, Field(ge=0, le=3)] = Field(
+        default=1,
+        description="When the citation check would remove uncited sentences, ask the model up "
+        "to this many times to re-cite its answer. A repair is verified as strictly as the "
+        "original and only used if it loses fewer sentences. 0 disables repairs.",
+    )
     max_concurrency: Annotated[int, Field(ge=1, le=1024)] = Field(
         default=8, description="Concurrent LLM calls per process (protects local GPU servers)."
     )

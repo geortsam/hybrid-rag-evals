@@ -1,7 +1,7 @@
 {
-  "run_id": "20261129T122615Z-05ae20e2",
-  "started_at": "2026-11-29T12:26:15.537978Z",
-  "git_sha": null,
+  "run_id": "20261129T124942Z-c8bc5c3d",
+  "started_at": "2026-11-29T12:49:42.348115Z",
+  "git_sha": "2ea93cc",
   "dataset": "orbitra-golden",
   "dataset_version": "1.0",
   "config": {
@@ -30,7 +30,7 @@
     "reranker": "http:cohere:cohere/rerank-v3.5",
     "llm": "anthropic/claude-sonnet-5.5"
   },
-  "settings_fingerprint": "05ae20e2cd421c2b",
+  "settings_fingerprint": "c8bc5c3d320ea9a5",
   "summary": {
     "n_examples": 46,
     "n_answerable": 34,
@@ -44,8 +44,10 @@
     },
     "mrr": 1.0,
     "groundedness": 0.9705882352941176,
-    "citation_precision": 0.9166666666666667,
-    "must_include_hit_rate": 0.9705882352941176,
+    "citation_precision": 0.946078431372549,
+    "must_include_hit_rate": 1.0,
+    "dropped_sentence_rate": 0.0,
+    "citation_repair_rate": 0.15,
     "abstention": {
       "accuracy": 1.0,
       "precision": 1.0,
@@ -53,28 +55,30 @@
       "false_abstention_rate": 0.0
     },
     "latency": {
-      "p50_ms": 1741.822,
-      "p95_ms": 2377.018,
+      "p50_ms": 1838.023,
+      "p95_ms": 3407.398,
       "by_stage_p50_ms": {
-        "embed_query": 388.023,
+        "embed_query": 379.645,
         "retrieve_dense": 0.147,
-        "retrieve_lexical": 0.069,
-        "fuse": 0.146,
-        "rerank": 376.207,
-        "generate": 996.666,
-        "verify_citations": 0.138
+        "retrieve_lexical": 0.077,
+        "fuse": 0.151,
+        "rerank": 376.624,
+        "generate": 1015.879,
+        "verify_citations": 0.164,
+        "repair_citations": 1094.919
       },
       "by_stage_p95_ms": {
-        "embed_query": 452.743,
-        "retrieve_dense": 0.218,
+        "embed_query": 462.171,
+        "retrieve_dense": 0.191,
         "retrieve_lexical": 0.132,
-        "fuse": 0.201,
-        "rerank": 652.093,
-        "generate": 1203.813,
-        "verify_citations": 0.269
+        "fuse": 0.222,
+        "rerank": 670.519,
+        "generate": 1216.772,
+        "verify_citations": 0.379,
+        "repair_citations": 3414.228
       }
     },
-    "total_cost_usd": 0.11462046,
+    "total_cost_usd": 0.13892446,
     "cost_priced": true,
     "by_tag": {
       "distractor": {
@@ -161,39 +165,41 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "An Analyst can create and edit dashboards [workspaces:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "A member with the Analyst role can create and edit dashboards [workspaces:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.11209999502170831
+          "duration_ms": 0.09040000441018492
         },
         {
           "stage": "embed_query",
-          "duration_ms": 387.18450000305893
+          "duration_ms": 383.18750000325963
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.19309999333927408
+          "duration_ms": 0.13919999764766544
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.225800002226606
+          "duration_ms": 0.15069999790284783
         },
         {
           "stage": "rerank",
-          "duration_ms": 373.19969999953173
+          "duration_ms": 376.8294999972568
         },
         {
           "stage": "generate",
-          "duration_ms": 918.0760999952327
+          "duration_ms": 927.297099995485
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.10460000339662656
+          "duration_ms": 0.2161999946110882
         }
       ],
-      "latency_ms": 1679.3304000020726,
-      "cost_usd": 0.00264024,
+      "latency_ms": 1688.2107999990694,
+      "cost_usd": 0.00268024,
       "error": null
     },
     {
@@ -233,38 +239,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Customers who pay annually receive a 15% discount on the Pro plan [billing:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03879999712808058
+          "duration_ms": 0.037500001781154424
         },
         {
           "stage": "embed_query",
-          "duration_ms": 400.39779999642633
+          "duration_ms": 380.2840999996988
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14650000230176374
+          "duration_ms": 0.146100006531924
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11670000094454736
+          "duration_ms": 0.11960000119870529
         },
         {
           "stage": "rerank",
-          "duration_ms": 435.03810000402154
+          "duration_ms": 678.998600000341
         },
         {
           "stage": "generate",
-          "duration_ms": 933.3284000022104
+          "duration_ms": 892.6550000032876
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.38350000249920413
+          "duration_ms": 0.2623000036692247
         }
       ],
-      "latency_ms": 1773.1346000000485,
+      "latency_ms": 1955.5475000015576,
       "cost_usd": 0.00276022,
       "error": null
     },
@@ -305,38 +313,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Audit logs are retained for 400 days on Enterprise. [security:c0003]",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07200000254670158
+          "duration_ms": 0.07919999916339293
         },
         {
           "stage": "embed_query",
-          "duration_ms": 360.2949999985867
+          "duration_ms": 373.10570000408916
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1452999931643717
+          "duration_ms": 0.15580000035697594
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13029999536229298
+          "duration_ms": 0.15939999866532162
         },
         {
           "stage": "rerank",
-          "duration_ms": 298.3289000039804
+          "duration_ms": 645.0796999997692
         },
         {
           "stage": "generate",
-          "duration_ms": 1062.599400000181
+          "duration_ms": 931.4161000002059
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.170899998920504
+          "duration_ms": 0.10550000297371298
         }
       ],
-      "latency_ms": 1722.3309999972116,
+      "latency_ms": 1950.8599000037066,
       "cost_usd": 0.00256018,
       "error": null
     },
@@ -377,39 +387,41 @@
       "groundedness": 0.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "No. Bank transfers are available only on annual contracts, so a monthly plan cannot be paid that way [billing:c0002]. Monthly plans can be paid by credit card, which Orbitra accepts [billing:c0002].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "No. Bank transfers are available only on annual contracts, so a monthly plan can't be paid that way [billing:c0002]. Monthly plans can be paid by credit card, which Orbitra accepts [billing:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05729999975301325
+          "duration_ms": 0.09190000128000975
         },
         {
           "stage": "embed_query",
-          "duration_ms": 370.50980000640266
+          "duration_ms": 360.77880000084406
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15949999942677096
+          "duration_ms": 0.13590000162366778
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.16899999900488183
+          "duration_ms": 0.14309999824035913
         },
         {
           "stage": "rerank",
-          "duration_ms": 393.2098000004771
+          "duration_ms": 479.257899998629
         },
         {
           "stage": "generate",
-          "duration_ms": 1203.5720999992918
+          "duration_ms": 1096.7801000006148
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.14930000179447234
+          "duration_ms": 0.18940000154543668
         }
       ],
-      "latency_ms": 1968.1289000000106,
-      "cost_usd": 0.00316022,
+      "latency_ms": 1937.7297000028193,
+      "cost_usd": 0.00315022,
       "error": null
     },
     {
@@ -449,39 +461,49 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "No. Events that share the same event_id within a 24-hour window are deduplicated, so retries after a timeout do not create duplicates [ingestion:c0003].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "No, retries after a timeout do not create duplicates, because events that share the same event_id within a 24-hour window are deduplicated [ingestion:c0003].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06060000305296853
+          "duration_ms": 0.05890000466024503
         },
         {
           "stage": "embed_query",
-          "duration_ms": 361.55439999856753
+          "duration_ms": 365.5623000013293
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14670000382466242
+          "duration_ms": 0.19439999596215785
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14459999511018395
+          "duration_ms": 0.2001999964704737
         },
         {
           "stage": "rerank",
-          "duration_ms": 614.4022000007681
+          "duration_ms": 384.1162999960943
         },
         {
           "stage": "generate",
-          "duration_ms": 1161.7981000017608
+          "duration_ms": 1016.0638000015751
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.11889999586855993
+          "duration_ms": 0.10800000018207356
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 3556.3803000040934
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.24259999918285757
         }
       ],
-      "latency_ms": 2138.5502999983146,
-      "cost_usd": 0.00283024,
+      "latency_ms": 5323.461300002236,
+      "cost_usd": 0.00892224,
       "error": null
     },
     {
@@ -521,38 +543,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Deleted data is removed from backups within 35 days, after which it cannot be recovered [retention:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07750000077066943
+          "duration_ms": 0.08900000102585182
         },
         {
           "stage": "embed_query",
-          "duration_ms": 407.6467000049888
+          "duration_ms": 368.69470000237925
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.13889999536331743
+          "duration_ms": 0.14200000441633165
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12490000517573208
+          "duration_ms": 0.156299996888265
         },
         {
           "stage": "rerank",
-          "duration_ms": 380.1575999968918
+          "duration_ms": 366.53669999941485
         },
         {
           "stage": "generate",
-          "duration_ms": 950.0177000008989
+          "duration_ms": 976.634999999078
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.22480000188807026
+          "duration_ms": 0.1964999974006787
         }
       ],
-      "latency_ms": 1738.7164999963716,
+      "latency_ms": 1712.724500001059,
       "cost_usd": 0.00262822,
       "error": null
     },
@@ -593,38 +617,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Customer data at rest is encrypted using AES-256 [security:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06659999780822545
+          "duration_ms": 0.08769999840296805
         },
         {
           "stage": "embed_query",
-          "duration_ms": 377.23360000381945
+          "duration_ms": 499.8898999983794
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.12000000424450263
+          "duration_ms": 0.14209999790182337
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.16980000509647653
+          "duration_ms": 0.13010000111535192
         },
         {
           "stage": "rerank",
-          "duration_ms": 285.8339000013075
+          "duration_ms": 392.32340000307886
         },
         {
           "stage": "generate",
-          "duration_ms": 956.2430000005406
+          "duration_ms": 871.3873000015155
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09329999738838524
+          "duration_ms": 0.10029999975813553
         }
       ],
-      "latency_ms": 1620.1675000047544,
+      "latency_ms": 1764.3341000002692,
       "cost_usd": 0.00253022,
       "error": null
     },
@@ -665,39 +691,49 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "ORB-4012 means the API token has expired; a new token can be created in Settings > API tokens [errors:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "ORB-4012 means the API token has expired [errors:c0000]. To fix it, create a new token in Settings > API tokens [errors:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06089999806135893
+          "duration_ms": 0.030099996365606785
         },
         {
           "stage": "embed_query",
-          "duration_ms": 376.5440999995917
+          "duration_ms": 366.89990000013495
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.13870000111637637
+          "duration_ms": 0.14479999663308263
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.10869999823626131
+          "duration_ms": 0.10830000246642157
         },
         {
           "stage": "rerank",
-          "duration_ms": 278.66309999808436
+          "duration_ms": 305.23900000116555
         },
         {
           "stage": "generate",
-          "duration_ms": 927.6026000006823
+          "duration_ms": 966.7162999976426
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09380000119563192
+          "duration_ms": 0.24599999596830457
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 950.7407000055537
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.18049999926006421
         }
       ],
-      "latency_ms": 1583.618700002262,
-      "cost_usd": 0.0026662,
+      "latency_ms": 2590.739699997357,
+      "cost_usd": 0.0058082,
       "error": null
     },
     {
@@ -730,46 +766,56 @@
         "10": 1.0
       },
       "reciprocal_rank": 1.0,
-      "retrieval_confidence": 0.5758033,
+      "retrieval_confidence": 0.575517,
       "abstained": false,
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
       "citation_precision": 1.0,
-      "must_include_hit_rate": 0.0,
-      "answer_text": "To fix it, split the batch into smaller requests [errors:c0002].",
+      "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "ORB-4130 means the request body exceeded the 10 MB batch size limit [errors:c0002]. To fix it, split the batch into smaller requests [errors:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06410000059986487
+          "duration_ms": 0.05609999789157882
         },
         {
           "stage": "embed_query",
-          "duration_ms": 357.20779999974184
+          "duration_ms": 399.7474999996484
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1453000004403293
+          "duration_ms": 0.14480000390904024
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14450000162469223
+          "duration_ms": 0.13509999553207308
         },
         {
           "stage": "rerank",
-          "duration_ms": 2075.41990000027
+          "duration_ms": 272.744200003217
         },
         {
           "stage": "generate",
-          "duration_ms": 993.8235000008717
+          "duration_ms": 1158.4754000068642
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.3328000020701438
+          "duration_ms": 0.11470000026747584
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 1091.3545000003069
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.18850000196835026
         }
       ],
-      "latency_ms": 3427.6630000022124,
-      "cost_usd": 0.00278428,
+      "latency_ms": 2923.531799999182,
+      "cost_usd": 0.00601428,
       "error": null
     },
     {
@@ -809,38 +855,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "ORB-5031 means the ingestion queue is temporarily full, and the client should retry with exponential backoff starting at 2 seconds [errors:c0002].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "ORB-5031 means the ingestion queue is temporarily full, so the client should retry with exponential backoff starting at 2 seconds [errors:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06790000043110922
+          "duration_ms": 0.058400000852998346
         },
         {
           "stage": "embed_query",
-          "duration_ms": 367.3429999980726
+          "duration_ms": 397.97969999926863
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.11829999857582152
+          "duration_ms": 0.14319999900180846
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1432999997632578
+          "duration_ms": 0.13469999976223335
         },
         {
           "stage": "rerank",
-          "duration_ms": 651.8709000010858
+          "duration_ms": 385.2444000003743
         },
         {
           "stage": "generate",
-          "duration_ms": 943.5720999972546
+          "duration_ms": 1109.7148999979254
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.10930000280495733
+          "duration_ms": 0.20379999477881938
         }
       ],
-      "latency_ms": 1963.7502999976277,
+      "latency_ms": 1893.7928000013926,
       "cost_usd": 0.00281422,
       "error": null
     },
@@ -881,39 +929,41 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "Workspaces can be hosted in eu-central (Frankfurt) or us-east (Virginia) [security:c0002]. The region is chosen at workspace creation and cannot be changed afterwards [security:c0002].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "Workspaces can be hosted in eu-central (Frankfurt) or us-east (Virginia) [security:c0002]. The region is chosen when the workspace is created and cannot be changed afterwards [security:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07350000669248402
+          "duration_ms": 0.08410000009462237
         },
         {
           "stage": "embed_query",
-          "duration_ms": 366.71149999892805
+          "duration_ms": 376.1806999973487
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.13449999823933467
+          "duration_ms": 0.1365000061923638
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12679999781539664
+          "duration_ms": 0.15109999367268756
         },
         {
           "stage": "rerank",
-          "duration_ms": 369.2702999978792
+          "duration_ms": 407.5486000001547
         },
         {
           "stage": "generate",
-          "duration_ms": 999.5084999973187
+          "duration_ms": 1056.221099999675
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.11660000018309802
+          "duration_ms": 0.11609999637585133
         }
       ],
-      "latency_ms": 1736.184500005038,
-      "cost_usd": 0.00314218,
+      "latency_ms": 1840.688999996928,
+      "cost_usd": 0.00315218,
       "error": null
     },
     {
@@ -953,38 +1003,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Orbitra can ingest events from the HTTP Events API, Amazon S3, Google Cloud Storage and PostgreSQL change data capture [ingestion:c0000]. Object storage sources are polled every 15 minutes [ingestion:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07259999983943999
+          "duration_ms": 0.05579999560723081
         },
         {
           "stage": "embed_query",
-          "duration_ms": 388.86070000444306
+          "duration_ms": 439.45580000581685
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15719999646535143
+          "duration_ms": 0.1618999958736822
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15580000035697594
+          "duration_ms": 0.14680000458611175
         },
         {
           "stage": "rerank",
-          "duration_ms": 289.5302000033553
+          "duration_ms": 375.2461000040057
         },
         {
           "stage": "generate",
-          "duration_ms": 1034.4173999983468
+          "duration_ms": 1199.2535000026692
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.11790000280598179
+          "duration_ms": 0.22929999977350235
         }
       ],
-      "latency_ms": 1713.5497000053874,
+      "latency_ms": 2015.2493999994476,
       "cost_usd": 0.0032462,
       "error": null
     },
@@ -1018,45 +1070,47 @@
         "10": 1.0
       },
       "reciprocal_rank": 1.0,
-      "retrieval_confidence": 0.77364457,
+      "retrieval_confidence": 0.7738498,
       "abstained": false,
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Invitations expire after 7 days [workspaces:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05520000559045002
+          "duration_ms": 0.04690000059781596
         },
         {
           "stage": "embed_query",
-          "duration_ms": 348.76880000228994
+          "duration_ms": 378.764000000956
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1405000002705492
+          "duration_ms": 0.14679999731015414
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12399999832268804
+          "duration_ms": 0.11749999976018444
         },
         {
           "stage": "rerank",
-          "duration_ms": 1168.1007000006502
+          "duration_ms": 393.58749999519205
         },
         {
           "stage": "generate",
-          "duration_ms": 938.774000002013
+          "duration_ms": 1038.5706000015489
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1266999970539473
+          "duration_ms": 0.13889999536331743
         }
       ],
-      "latency_ms": 2456.506900001841,
+      "latency_ms": 1811.9480999957887,
       "cost_usd": 0.00244014,
       "error": null
     },
@@ -1090,45 +1144,47 @@
         "10": 1.0
       },
       "reciprocal_rank": 1.0,
-      "retrieval_confidence": 0.82288796,
+      "retrieval_confidence": 0.82254606,
       "abstained": false,
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Encryption keys are rotated every 90 days. [security:c0000]",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07519999780924991
+          "duration_ms": 0.05819999933009967
         },
         {
           "stage": "embed_query",
-          "duration_ms": 401.99980000033975
+          "duration_ms": 384.7739000048023
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14070000179344788
+          "duration_ms": 0.13919999764766544
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12939999578520656
+          "duration_ms": 0.11980000272160396
         },
         {
           "stage": "rerank",
-          "duration_ms": 625.162199998158
+          "duration_ms": 375.36760000512004
         },
         {
           "stage": "generate",
-          "duration_ms": 875.9483999965596
+          "duration_ms": 953.1848999977228
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.10009999823523685
+          "duration_ms": 0.3547000014805235
         }
       ],
-      "latency_ms": 1903.8536000007298,
+      "latency_ms": 1714.4035000019358,
       "cost_usd": 0.00255414,
       "error": null
     },
@@ -1169,38 +1225,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "Individual events larger than 1 MB are rejected, so the largest single event accepted is 1 MB [ingestion:c0001].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "Individual events larger than 1 MB are rejected, so the largest accepted single event is 1 MB [ingestion:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06940000457689166
+          "duration_ms": 0.12579999747686088
         },
         {
           "stage": "embed_query",
-          "duration_ms": 425.3874999994878
+          "duration_ms": 415.32569999981206
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.13720000424655154
+          "duration_ms": 0.15509999502683058
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1444000008632429
+          "duration_ms": 0.16239999968092889
         },
         {
           "stage": "rerank",
-          "duration_ms": 383.1179000044358
+          "duration_ms": 1149.8178000038024
         },
         {
           "stage": "generate",
-          "duration_ms": 930.0737000012305
+          "duration_ms": 956.8540999971447
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.21769999875687063
+          "duration_ms": 0.13449999823933467
         }
       ],
-      "latency_ms": 1739.4875999962096,
+      "latency_ms": 2522.9426000005333,
       "cost_usd": 0.00280822,
       "error": null
     },
@@ -1242,39 +1300,41 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "A single request to the HTTP Events API may contain up to 10 MB of JSON or 5,000 events, whichever is reached first [ingestion:c0001]. Exceeding the 10 MB limit returns ORB-4130, and the fix is to split the batch into smaller requests [errors:c0002]. Individual events larger than 1 MB are also rejected [ingestion:c0001].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "A single HTTP Events API request may contain up to 10 MB of JSON or 5,000 events, whichever is reached first [ingestion:c0001]. When the request body exceeds the 10 MB batch size limit, the error is ORB-4130, and the batch should be split into smaller requests [errors:c0002]. Individual events larger than 1 MB are also rejected [ingestion:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.15080000594025478
+          "duration_ms": 0.08320000051753595
         },
         {
           "stage": "embed_query",
-          "duration_ms": 449.60299999365816
+          "duration_ms": 406.139600003371
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1432999997632578
+          "duration_ms": 0.14119999832473695
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1646999953663908
+          "duration_ms": 0.15580000035697594
         },
         {
           "stage": "rerank",
-          "duration_ms": 399.79650000168476
+          "duration_ms": 683.0942000015057
         },
         {
           "stage": "generate",
-          "duration_ms": 1255.5165000012494
+          "duration_ms": 1201.39129999734
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1553999973111786
+          "duration_ms": 0.298700004350394
         }
       ],
-      "latency_ms": 2105.687499999476,
-      "cost_usd": 0.00366442,
+      "latency_ms": 2291.761899999983,
+      "cost_usd": 0.00369442,
       "error": null
     },
     {
@@ -1308,46 +1368,56 @@
         "10": 1.0
       },
       "reciprocal_rank": 1.0,
-      "retrieval_confidence": 0.59372765,
+      "retrieval_confidence": 0.59401023,
       "abstained": false,
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
       "citation_precision": 0.6666666666666666,
       "must_include_hit_rate": 1.0,
-      "answer_text": "ORB-4012 means the API token has expired, and the fix is to create a new token in Settings > API tokens [errors:c0000]. Tokens are created by Admins in Settings > API tokens [api:c0000]. Admins manage API tokens [workspaces:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "ORB-4012 means the API token has expired, and the fix is to create a new token in Settings > API tokens [errors:c0000]. Tokens are created by Admins in Settings > API tokens [api:c0000]. Admins are the role that manages API tokens [workspaces:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.133999994432088
+          "duration_ms": 0.08189999789465219
         },
         {
           "stage": "embed_query",
-          "duration_ms": 383.8105999966501
+          "duration_ms": 370.8836000005249
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1768000001902692
+          "duration_ms": 0.15219999477267265
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14170000213198364
+          "duration_ms": 0.15189999976428226
         },
         {
           "stage": "rerank",
-          "duration_ms": 391.81689999531955
+          "duration_ms": 376.41879999864614
         },
         {
           "stage": "generate",
-          "duration_ms": 1091.948000001139
+          "duration_ms": 1721.4759999988019
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.13839999883202836
+          "duration_ms": 0.16599999798927456
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 1098.484100002679
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.46579999616369605
         }
       ],
-      "latency_ms": 1868.7023000020417,
-      "cost_usd": 0.00328842,
+      "latency_ms": 3568.686799997522,
+      "cost_usd": 0.00726242,
       "error": null
     },
     {
@@ -1388,38 +1458,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "You get HTTP 429 with a Retry-After header when the limit is exceeded [api:c0001]. The Orbitra error code is ORB-4290, which means the per-token rate limit was exceeded [errors:c0001]. Wait for the number of seconds given in the Retry-After header before retrying [errors:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.10169999586651102
+          "duration_ms": 0.12870000500697643
         },
         {
           "stage": "embed_query",
-          "duration_ms": 371.51299999823095
+          "duration_ms": 396.3808999978937
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14969999756431207
+          "duration_ms": 0.1382000045850873
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15430000348715112
+          "duration_ms": 0.1435999947716482
         },
         {
           "stage": "rerank",
-          "duration_ms": 380.92979999782983
+          "duration_ms": 277.31589999893913
         },
         {
           "stage": "generate",
-          "duration_ms": 1075.5177000028198
+          "duration_ms": 1213.3354999969015
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.221800000872463
+          "duration_ms": 0.24199999461416155
         }
       ],
-      "latency_ms": 1829.032699999516,
+      "latency_ms": 1887.9620999941835,
       "cost_usd": 0.0034024,
       "error": null
     },
@@ -1452,30 +1524,32 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.0627999979769811
+          "duration_ms": 0.041799998143687844
         },
         {
           "stage": "embed_query",
-          "duration_ms": 412.792700000864
+          "duration_ms": 384.99019999289885
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.17840000509750098
+          "duration_ms": 0.14479999663308263
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1253000009455718
+          "duration_ms": 0.12380000407574698
         },
         {
           "stage": "rerank",
-          "duration_ms": 621.9702000016696
+          "duration_ms": 275.62529999704566
         }
       ],
-      "latency_ms": 1035.3821999960928,
+      "latency_ms": 661.1546999993152,
       "cost_usd": 2e-7,
       "error": null
     },
@@ -1508,38 +1582,40 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.04230000195093453
+          "duration_ms": 0.04659999831346795
         },
         {
           "stage": "embed_query",
-          "duration_ms": 357.3041999989073
+          "duration_ms": 429.4997999968473
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14350000128615648
+          "duration_ms": 0.1823999991756864
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12589999823831022
+          "duration_ms": 0.1536999989184551
         },
         {
           "stage": "rerank",
-          "duration_ms": 372.5341000026674
+          "duration_ms": 367.72620000556344
         },
         {
           "stage": "generate",
-          "duration_ms": 855.1460000016959
+          "duration_ms": 857.8692000010051
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06090000533731654
+          "duration_ms": 0.10930000280495733
         }
       ],
-      "latency_ms": 1585.6112000037683,
+      "latency_ms": 1655.9740000011516,
       "cost_usd": 0.0026283,
       "error": null
     },
@@ -1565,45 +1641,47 @@
       "relevant_ranks": [],
       "recall_at_k": {},
       "reciprocal_rank": 0.0,
-      "retrieval_confidence": 0.25714943,
+      "retrieval_confidence": 0.25715643,
       "abstained": true,
       "abstention_reason": "model_abstained",
       "abstention_correct": true,
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.1616000008652918
+          "duration_ms": 0.08659999730298296
         },
         {
           "stage": "embed_query",
-          "duration_ms": 402.6931999978842
+          "duration_ms": 360.1626000017859
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15789999451953918
+          "duration_ms": 0.14789999841013923
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15910000365693122
+          "duration_ms": 0.1407999952789396
         },
         {
           "stage": "rerank",
-          "duration_ms": 611.4574999955948
+          "duration_ms": 399.44879999529803
         },
         {
           "stage": "generate",
-          "duration_ms": 1040.9060000019963
+          "duration_ms": 821.7613999950117
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06169999687699601
+          "duration_ms": 0.10820000170497224
         }
       ],
-      "latency_ms": 2055.774599997676,
+      "latency_ms": 1582.3144000023603,
       "cost_usd": 0.00262024,
       "error": null
     },
@@ -1637,38 +1715,40 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.04069999704370275
+          "duration_ms": 0.03480000304989517
         },
         {
           "stage": "embed_query",
-          "duration_ms": 362.0932000048924
+          "duration_ms": 388.90489999903366
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1472000003559515
+          "duration_ms": 0.16770000365795568
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.10949999705189839
+          "duration_ms": 0.11150000500492752
         },
         {
           "stage": "rerank",
-          "duration_ms": 397.3189999960596
+          "duration_ms": 284.7380000021076
         },
         {
           "stage": "generate",
-          "duration_ms": 836.444799999299
+          "duration_ms": 815.8413999990444
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1368000012007542
+          "duration_ms": 0.12129999959142879
         }
       ],
-      "latency_ms": 1596.5777000019443,
+      "latency_ms": 1490.3894000017317,
       "cost_usd": 0.0024502,
       "error": null
     },
@@ -1701,30 +1781,32 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.09960000170394778
+          "duration_ms": 0.08829999569570646
         },
         {
           "stage": "embed_query",
-          "duration_ms": 435.5317000008654
+          "duration_ms": 412.8318000002764
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15979999443516135
+          "duration_ms": 0.13890000263927504
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.18109999655280262
+          "duration_ms": 0.14600000577047467
         },
         {
           "stage": "rerank",
-          "duration_ms": 406.7139999970095
+          "duration_ms": 383.13429999834625
         }
       ],
-      "latency_ms": 843.0268000010983,
+      "latency_ms": 796.4865000030841,
       "cost_usd": 1.8e-7,
       "error": null
     },
@@ -1757,30 +1839,32 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06909999501658604
+          "duration_ms": 0.08240000170189887
         },
         {
           "stage": "embed_query",
-          "duration_ms": 375.4908999981126
+          "duration_ms": 421.2148999940837
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14340000052470714
+          "duration_ms": 0.19839999731630087
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.20020000374643132
+          "duration_ms": 0.20939999376423657
         },
         {
           "stage": "rerank",
-          "duration_ms": 399.6216000014101
+          "duration_ms": 291.89970000152243
         }
       ],
-      "latency_ms": 776.2088999952539,
+      "latency_ms": 713.8608999957796,
       "cost_usd": 2e-7,
       "error": null
     },
@@ -1806,45 +1890,47 @@
       "relevant_ranks": [],
       "recall_at_k": {},
       "reciprocal_rank": 0.0,
-      "retrieval_confidence": 0.16442282,
+      "retrieval_confidence": 0.16450334,
       "abstained": true,
       "abstention_reason": "model_abstained",
       "abstention_correct": true,
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07239999831654131
+          "duration_ms": 0.09960000170394778
         },
         {
           "stage": "embed_query",
-          "duration_ms": 431.38940000062576
+          "duration_ms": 379.1221999999834
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.4164000056334771
+          "duration_ms": 0.1401999979862012
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.24290000146720558
+          "duration_ms": 0.16450000111944973
         },
         {
           "stage": "rerank",
-          "duration_ms": 317.3278999965987
+          "duration_ms": 370.33729999529896
         },
         {
           "stage": "generate",
-          "duration_ms": 851.9455999994534
+          "duration_ms": 904.4309999953839
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06489999941550195
+          "duration_ms": 0.05560000136028975
         }
       ],
-      "latency_ms": 1602.0276000053855,
+      "latency_ms": 1654.6635000049719,
       "cost_usd": 0.0025122,
       "error": null
     },
@@ -1870,37 +1956,39 @@
       "relevant_ranks": [],
       "recall_at_k": {},
       "reciprocal_rank": 0.0,
-      "retrieval_confidence": 0.12123791,
+      "retrieval_confidence": 0.12117549,
       "abstained": true,
       "abstention_reason": "low_retrieval_confidence",
       "abstention_correct": true,
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.032000003557186574
+          "duration_ms": 0.05480000254465267
         },
         {
           "stage": "embed_query",
-          "duration_ms": 424.5273000051384
+          "duration_ms": 373.9945999986958
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15330000314861536
+          "duration_ms": 0.17410000145900995
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13210000179242343
+          "duration_ms": 0.18450000061420724
         },
         {
           "stage": "rerank",
-          "duration_ms": 367.2960999974748
+          "duration_ms": 382.292200003576
         }
       ],
-      "latency_ms": 792.4156000008225,
+      "latency_ms": 756.99159999931,
       "cost_usd": 2e-7,
       "error": null
     },
@@ -1933,38 +2021,40 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07989999721758068
+          "duration_ms": 0.06749999738531187
         },
         {
           "stage": "embed_query",
-          "duration_ms": 440.3766999967047
+          "duration_ms": 432.0466999997734
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.16930000128922984
+          "duration_ms": 0.14989999908721074
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14980000560171902
+          "duration_ms": 0.17039999511325732
         },
         {
           "stage": "rerank",
-          "duration_ms": 368.83409999427386
+          "duration_ms": 404.32800000417046
         },
         {
           "stage": "generate",
-          "duration_ms": 919.8694000006071
+          "duration_ms": 869.7953000009875
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.059300000430084765
+          "duration_ms": 0.07769999501761049
         }
       ],
-      "latency_ms": 1729.956700000912,
+      "latency_ms": 1706.9819000025745,
       "cost_usd": 0.00251222,
       "error": null
     },
@@ -1997,38 +2087,40 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.09940000018104911
+          "duration_ms": 0.17279999883612618
         },
         {
           "stage": "embed_query",
-          "duration_ms": 361.5496000056737
+          "duration_ms": 374.0938999981154
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15070000517880544
+          "duration_ms": 0.17189999925903976
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1581999968038872
+          "duration_ms": 0.18379999528406188
         },
         {
           "stage": "rerank",
-          "duration_ms": 652.1671000009519
+          "duration_ms": 380.15070000255946
         },
         {
           "stage": "generate",
-          "duration_ms": 830.9666999994079
+          "duration_ms": 852.7210000029299
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.11760000052163377
+          "duration_ms": 0.060999998822808266
         }
       ],
-      "latency_ms": 1845.4429999983404,
+      "latency_ms": 1607.8716999982134,
       "cost_usd": 0.00254822,
       "error": null
     },
@@ -2061,30 +2153,32 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07499999628635123
+          "duration_ms": 0.10170000314246863
         },
         {
           "stage": "embed_query",
-          "duration_ms": 422.7035000003525
+          "duration_ms": 362.9895999984001
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15110000094864517
+          "duration_ms": 0.1371000034851022
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.16029999824240804
+          "duration_ms": 0.1401999979862012
         },
         {
           "stage": "rerank",
-          "duration_ms": 284.5062999986112
+          "duration_ms": 278.8370999987819
         }
       ],
-      "latency_ms": 707.8615999998874,
+      "latency_ms": 642.4209999968298,
       "cost_usd": 2.6e-7,
       "error": null
     },
@@ -2117,30 +2211,32 @@
       "groundedness": null,
       "citation_precision": null,
       "must_include_hit_rate": null,
+      "dropped_sentences": null,
+      "citation_repair_attempts": 0,
       "answer_text": "Insufficient evidence in the provided documents",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05740000051446259
+          "duration_ms": 0.06669999856967479
         },
         {
           "stage": "embed_query",
-          "duration_ms": 368.9182999951299
+          "duration_ms": 358.36120000021765
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.18780000391416252
+          "duration_ms": 0.1379000023007393
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.17719999596010894
+          "duration_ms": 0.14199999714037403
         },
         {
           "stage": "rerank",
-          "duration_ms": 395.3666000015801
+          "duration_ms": 376.2803000063286
         }
       ],
-      "latency_ms": 764.9825000044075,
+      "latency_ms": 735.2456000007805,
       "cost_usd": 2e-7,
       "error": null
     },
@@ -2181,38 +2277,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Events above the plan allowance are billed at $0.20 per additional 10,000 events [billing:c0004]. Overage charges appear on the next monthly invoice [billing:c0004].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06639999628532678
+          "duration_ms": 0.07719999848632142
         },
         {
           "stage": "embed_query",
-          "duration_ms": 389.5355999993626
+          "duration_ms": 370.1556000014534
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.13469999976223335
+          "duration_ms": 0.14689999807160348
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15610000264132395
+          "duration_ms": 0.17999999545281753
         },
         {
           "stage": "rerank",
-          "duration_ms": 282.1107000054326
+          "duration_ms": 386.8423999956576
         },
         {
           "stage": "generate",
-          "duration_ms": 1011.2820000067586
+          "duration_ms": 1010.5708999981289
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1199000034830533
+          "duration_ms": 0.11760000052163377
         }
       ],
-      "latency_ms": 1683.727200004796,
+      "latency_ms": 1768.3222999985446,
       "cost_usd": 0.00306218,
       "error": null
     },
@@ -2253,38 +2351,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "The Owner can transfer ownership to an existing Admin from Settings > Members [workspaces:c0001]. The previous Owner then becomes an Admin [workspaces:c0001]. A workspace has exactly one Owner [workspaces:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.08820000221021473
+          "duration_ms": 0.05509999755304307
         },
         {
           "stage": "embed_query",
-          "duration_ms": 393.79180000105407
+          "duration_ms": 466.3686999992933
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.16090000281110406
+          "duration_ms": 0.14700000610901043
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12280000373721123
+          "duration_ms": 0.22670000180369243
         },
         {
           "stage": "rerank",
-          "duration_ms": 363.6973000029684
+          "duration_ms": 395.1717000018107
         },
         {
           "stage": "generate",
-          "duration_ms": 1072.1833999996306
+          "duration_ms": 1083.8550000044052
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.13269999908516183
+          "duration_ms": 0.1303999961237423
         }
       ],
-      "latency_ms": 1830.5766999983462,
+      "latency_ms": 1946.2301000021398,
       "cost_usd": 0.00328212,
       "error": null
     },
@@ -2323,41 +2423,51 @@
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
-      "citation_precision": 0.5,
+      "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "Take the next_cursor field from the response and pass it as the cursor query parameter to fetch the next page [api:c0002]. List endpoints use cursor-based pagination, and the maximum page size is 500 items [api:c0002][changelog:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "Each response from a list endpoint includes a next_cursor field [api:c0002]. Pass that value as the cursor query parameter to fetch the next page [api:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.11660000018309802
+          "duration_ms": 0.10289999772794545
         },
         {
           "stage": "embed_query",
-          "duration_ms": 422.95849999936763
+          "duration_ms": 372.634499995911
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.2268999960506335
+          "duration_ms": 0.17110000044340268
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15259999781847
+          "duration_ms": 0.16009999671950936
         },
         {
           "stage": "rerank",
-          "duration_ms": 268.14870000089286
+          "duration_ms": 289.3825999999535
         },
         {
           "stage": "generate",
-          "duration_ms": 1088.2530999951996
+          "duration_ms": 1152.6787999973749
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.22480000188807026
+          "duration_ms": 0.24739999935263768
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 1074.5430000024498
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.12870000500697643
         }
       ],
-      "latency_ms": 1780.5551999990712,
-      "cost_usd": 0.00316224,
+      "latency_ms": 2890.5937999952585,
+      "cost_usd": 0.00606224,
       "error": null
     },
     {
@@ -2397,38 +2507,40 @@
       "groundedness": 1.0,
       "citation_precision": 0.5,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "The Pro plan costs $49 per seat per month [billing:c0000]. Customers who pay annually receive a 15% discount on the Pro plan [billing:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.052100003813393414
+          "duration_ms": 0.05819999933009967
         },
         {
           "stage": "embed_query",
-          "duration_ms": 453.78940000227885
+          "duration_ms": 394.94200000626734
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14789999841013923
+          "duration_ms": 0.1418999963789247
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1396000006934628
+          "duration_ms": 0.1475000026402995
         },
         {
           "stage": "rerank",
-          "duration_ms": 390.10920000146143
+          "duration_ms": 503.9909000042826
         },
         {
           "stage": "generate",
-          "duration_ms": 955.6754999939585
+          "duration_ms": 1015.6948000003467
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.14599999849451706
+          "duration_ms": 0.36530000215861946
         }
       ],
-      "latency_ms": 1802.7192000008654,
+      "latency_ms": 1917.4026000036974,
       "cost_usd": 0.00299616,
       "error": null
     },
@@ -2469,38 +2581,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "The API allows 600 requests per minute per token on the Pro plan [api:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.08160000288626179
+          "duration_ms": 0.10520000068936497
         },
         {
           "stage": "embed_query",
-          "duration_ms": 382.5859999997192
+          "duration_ms": 382.2934999989229
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15800000255694613
+          "duration_ms": 0.1503000021330081
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.20090000180061907
+          "duration_ms": 0.1480999999330379
         },
         {
           "stage": "rerank",
-          "duration_ms": 365.9490999998525
+          "duration_ms": 485.71890000312123
         },
         {
           "stage": "generate",
-          "duration_ms": 949.1004000010435
+          "duration_ms": 933.7413999965065
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.22020000324118882
+          "duration_ms": 0.1573999979882501
         }
       ],
-      "latency_ms": 1698.7033000041265,
+      "latency_ms": 1802.7109999966342,
       "cost_usd": 0.00264426,
       "error": null
     },
@@ -2541,38 +2655,40 @@
       "groundedness": 1.0,
       "citation_precision": 0.5,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "When the rate limit is exceeded, the API responds with HTTP 429 and a Retry-After header [api:c0001]. The error code ORB-4290 indicates the per-token rate limit was exceeded, and you should wait the number of seconds given in the Retry-After header before retrying [errors:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.08199999865610152
+          "duration_ms": 0.07310000364668667
         },
         {
           "stage": "embed_query",
-          "duration_ms": 1063.5982000021613
+          "duration_ms": 380.16879999486264
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1399000029778108
+          "duration_ms": 0.1508999994257465
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14630000077886507
+          "duration_ms": 0.23639999562874436
         },
         {
           "stage": "rerank",
-          "duration_ms": 379.21410000126343
+          "duration_ms": 377.42009999783477
         },
         {
           "stage": "generate",
-          "duration_ms": 1208.3963999975822
+          "duration_ms": 1076.8243999991682
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.12870000500697643
+          "duration_ms": 0.1607999947736971
         }
       ],
-      "latency_ms": 2652.08210000128,
+      "latency_ms": 1835.3570999970543,
       "cost_usd": 0.00332626,
       "error": null
     },
@@ -2613,38 +2729,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Refunds are returned to the original payment method within 10 business days [billing:c0003].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05619999865302816
+          "duration_ms": 0.048800000513438135
         },
         {
           "stage": "embed_query",
-          "duration_ms": 442.58129999798257
+          "duration_ms": 1044.4873000014923
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1393000056850724
+          "duration_ms": 0.1429999974789098
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1438999970559962
+          "duration_ms": 0.13050000416114926
         },
         {
           "stage": "rerank",
-          "duration_ms": 318.73190000624163
+          "duration_ms": 296.6320999985328
         },
         {
           "stage": "generate",
-          "duration_ms": 1145.3589000011561
+          "duration_ms": 1282.068900000013
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1483999949414283
+          "duration_ms": 0.09270000009564683
         }
       ],
-      "latency_ms": 1909.1144999983953,
+      "latency_ms": 2625.0212999948417,
       "cost_usd": 0.0026543,
       "error": null
     },
@@ -2685,38 +2803,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "A monthly subscription can be refunded within 14 days of the charge, provided fewer than 1,000 events were ingested during that period [billing:c0003].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06929999653948471
+          "duration_ms": 0.07719999848632142
         },
         {
           "stage": "embed_query",
-          "duration_ms": 375.0967000014498
+          "duration_ms": 361.67030000069644
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.32160000409930944
+          "duration_ms": 0.3510000024107285
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.18730000010691583
+          "duration_ms": 0.17130000196630135
         },
         {
           "stage": "rerank",
-          "duration_ms": 333.83969999704277
+          "duration_ms": 436.42479999834904
         },
         {
           "stage": "generate",
-          "duration_ms": 1068.3410000056028
+          "duration_ms": 1076.6288000013446
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09219999628840014
+          "duration_ms": 0.3462000022409484
         }
       ],
-      "latency_ms": 1778.4500999987358,
+      "latency_ms": 1876.4069999961066,
       "cost_usd": 0.00285224,
       "error": null
     },
@@ -2757,38 +2877,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "No. The region (eu-central in Frankfurt or us-east in Virginia) is chosen when the workspace is created and cannot be changed afterwards [security:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06800000119255856
+          "duration_ms": 0.3099999958067201
         },
         {
           "stage": "embed_query",
-          "duration_ms": 376.2272000021767
+          "duration_ms": 363.6365000056685
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1405000002705492
+          "duration_ms": 0.163800003065262
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1556999995955266
+          "duration_ms": 0.15260000509442762
         },
         {
           "stage": "rerank",
-          "duration_ms": 491.52220000542
+          "duration_ms": 617.9402000052505
         },
         {
           "stage": "generate",
-          "duration_ms": 991.7209999985062
+          "duration_ms": 1122.1373000007588
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.19769999926211312
+          "duration_ms": 0.09830000635702163
         }
       ],
-      "latency_ms": 1860.2685000005295,
+      "latency_ms": 2104.6800000040093,
       "cost_usd": 0.00298424,
       "error": null
     },
@@ -2829,38 +2951,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Raw events are retained for 13 months on the Pro plan [retention:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07959999493323267
+          "duration_ms": 0.09770000178832561
         },
         {
           "stage": "embed_query",
-          "duration_ms": 394.9289000011049
+          "duration_ms": 449.5768000051612
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1418999963789247
+          "duration_ms": 0.14620000001741573
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.18670000281417742
+          "duration_ms": 0.14350000128615648
         },
         {
           "stage": "rerank",
-          "duration_ms": 305.2797999989707
+          "duration_ms": 281.4810999989277
         },
         {
           "stage": "generate",
-          "duration_ms": 848.3913999953074
+          "duration_ms": 1211.0828999939258
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.2559000058681704
+          "duration_ms": 0.10409999958937988
         }
       ],
-      "latency_ms": 1549.5148999980302,
+      "latency_ms": 1942.8786000062246,
       "cost_usd": 0.00267822,
       "error": null
     },
@@ -2899,41 +3023,43 @@
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
-      "citation_precision": 0.5,
+      "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "Enterprise customers receive a service credit of 25% of the monthly fee when monthly uptime falls below the commitment [support:c0001]. Credits must be requested within 30 days of the end of the affected month [support:c0001]. The Enterprise uptime commitment is 99.95% monthly [support:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "Enterprise customers receive a credit of 25% of the monthly fee when monthly uptime falls below the commitment [support:c0001]. The credit must be requested within 30 days of the end of the affected month [support:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06859999848529696
+          "duration_ms": 0.13329999637790024
         },
         {
           "stage": "embed_query",
-          "duration_ms": 382.0354000054067
+          "duration_ms": 397.34360000147717
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14109999756328762
+          "duration_ms": 0.15490000077988952
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13190000026952475
+          "duration_ms": 0.15130000247154385
         },
         {
           "stage": "rerank",
-          "duration_ms": 274.3631000048481
+          "duration_ms": 376.2757000004058
         },
         {
           "stage": "generate",
-          "duration_ms": 1079.292100002931
+          "duration_ms": 1132.9785999987507
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.26529999740887433
+          "duration_ms": 0.115999995614402
         }
       ],
-      "latency_ms": 1736.6245000011986,
-      "cost_usd": 0.00340424,
+      "latency_ms": 1907.3428000046988,
+      "cost_usd": 0.00310424,
       "error": null
     },
     {
@@ -2973,38 +3099,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "When SSO enforcement is enabled, password logins are disabled for all members except the workspace Owner [security:c0001].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05469999450724572
+          "duration_ms": 0.05439999949885532
         },
         {
           "stage": "embed_query",
-          "duration_ms": 359.0856000009808
+          "duration_ms": 371.9730000011623
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14509999891743064
+          "duration_ms": 0.15919999714242294
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14620000001741573
+          "duration_ms": 0.17419999494450167
         },
         {
           "stage": "rerank",
-          "duration_ms": 381.4543999978923
+          "duration_ms": 293.79209999751765
         },
         {
           "stage": "generate",
-          "duration_ms": 890.9465999968234
+          "duration_ms": 921.947300004831
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.23189999774331227
+          "duration_ms": 0.20290000247769058
         }
       ],
-      "latency_ms": 1632.4247999946238,
+      "latency_ms": 1588.738899998134,
       "cost_usd": 0.00284226,
       "error": null
     },
@@ -3045,38 +3173,40 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
       "answer_text": "Pro customers receive a first response within 8 business hours [support:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.04799999442184344
+          "duration_ms": 0.05409999721450731
         },
         {
           "stage": "embed_query",
-          "duration_ms": 487.0160999998916
+          "duration_ms": 364.1972999976133
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1466999965487048
+          "duration_ms": 0.13780000153928995
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12380000407574698
+          "duration_ms": 0.11860000086016953
         },
         {
           "stage": "rerank",
-          "duration_ms": 281.44369999790797
+          "duration_ms": 376.0162000035052
         },
         {
           "stage": "generate",
-          "duration_ms": 1033.8063999952283
+          "duration_ms": 913.1097999998019
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.1723000023048371
+          "duration_ms": 0.1233000002685003
         }
       ],
-      "latency_ms": 1803.1383000052301,
+      "latency_ms": 1654.0075000011711,
       "cost_usd": 0.00251418,
       "error": null
     },
@@ -3117,39 +3247,41 @@
       "groundedness": 1.0,
       "citation_precision": 0.5,
       "must_include_hit_rate": 1.0,
-      "answer_text": "API tokens expire after 180 days unless a shorter lifetime is chosen when they are created [api:c0000]. An expired token produces error ORB-4012, and you resolve it by creating a new token in Settings > API tokens [errors:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "API tokens expire after 180 days unless a shorter lifetime is chosen when the token is created [api:c0000]. An expired token produces error ORB-4012, and you resolve it by creating a new token in Settings > API tokens [errors:c0000].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07529999857069924
+          "duration_ms": 0.0670000008540228
         },
         {
           "stage": "embed_query",
-          "duration_ms": 392.91240000602556
+          "duration_ms": 374.49699999706354
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14789999841013923
+          "duration_ms": 0.17110000044340268
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12689999857684597
+          "duration_ms": 0.30639999749837443
         },
         {
           "stage": "rerank",
-          "duration_ms": 294.35479999665404
+          "duration_ms": 287.98490000190213
         },
         {
           "stage": "generate",
-          "duration_ms": 1124.81509999634
+          "duration_ms": 1193.2821000009426
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.21050000214017928
+          "duration_ms": 0.17639999714447185
         }
       ],
-      "latency_ms": 1813.081799999054,
-      "cost_usd": 0.00316412,
+      "latency_ms": 1856.899300000805,
+      "cost_usd": 0.00317412,
       "error": null
     },
     {
@@ -3189,39 +3321,41 @@
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "Orbitra commits to 99.95% monthly uptime on Enterprise [support:c0000].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 0,
+      "answer_text": "Orbitra commits to 99.95% monthly uptime on Enterprise. [support:c0000]",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05819999933009967
+          "duration_ms": 0.056400000175926834
         },
         {
           "stage": "embed_query",
-          "duration_ms": 371.61750000086613
+          "duration_ms": 368.42060000344645
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1545999984955415
+          "duration_ms": 0.16340000001946464
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.16010000399546698
+          "duration_ms": 0.16799999866634607
         },
         {
           "stage": "rerank",
-          "duration_ms": 364.9457999999868
+          "duration_ms": 361.457099999825
         },
         {
           "stage": "generate",
-          "duration_ms": 1006.8347999986145
+          "duration_ms": 927.6900000040769
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.13129999570082873
+          "duration_ms": 0.16769999638199806
         }
       ],
-      "latency_ms": 1744.157399996766,
-      "cost_usd": 0.00276022,
+      "latency_ms": 1658.438300000853,
+      "cost_usd": 0.00277022,
       "error": null
     },
     {
@@ -3254,46 +3388,56 @@
         "10": 1.0
       },
       "reciprocal_rank": 1.0,
-      "retrieval_confidence": 0.8415267,
+      "retrieval_confidence": 0.84183896,
       "abstained": false,
       "abstention_reason": null,
       "abstention_correct": true,
       "groundedness": 1.0,
       "citation_precision": 1.0,
       "must_include_hit_rate": 1.0,
-      "answer_text": "After a workspace is deleted, its data is scheduled for permanent removal after a 14-day grace period [retention:c0002]. During that period, the Owner can restore the workspace from the billing page [retention:c0002].",
+      "dropped_sentences": 0,
+      "citation_repair_attempts": 1,
+      "answer_text": "A deleted workspace's data is scheduled for permanent removal after a 14-day grace period [retention:c0002]. During that period, the Owner can restore the workspace from the billing page [retention:c0002].",
       "timings": [
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.12469999637687579
+          "duration_ms": 0.10949999705189839
         },
         {
           "stage": "embed_query",
-          "duration_ms": 414.86319999967236
+          "duration_ms": 369.1655000002356
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.14430000010179356
+          "duration_ms": 0.1412999990861863
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.16060000052675605
+          "duration_ms": 0.14139999984763563
         },
         {
           "stage": "rerank",
-          "duration_ms": 289.79189999517985
+          "duration_ms": 365.65539999719476
         },
         {
           "stage": "generate",
-          "duration_ms": 1048.3826999989105
+          "duration_ms": 1068.9098999937414
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.15179999900283292
+          "duration_ms": 0.12650000280700624
+        },
+        {
+          "stage": "repair_citations",
+          "duration_ms": 2987.7695000031963
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.1632999992580153
         }
       ],
-      "latency_ms": 1754.0383000014117,
-      "cost_usd": 0.00310024,
+      "latency_ms": 4792.6069000022835,
+      "cost_usd": 0.00827624,
       "error": null
     }
   ]

@@ -1,6 +1,7 @@
 """The evaluation harness end to end on the shipped golden dataset, fully offline."""
 
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -78,6 +79,8 @@ def test_offline_baseline_passes_its_gate(report: EvalReport) -> None:
     }
     out_of_domain = s.by_tag["out-of-domain"]
     assert out_of_domain.abstention_accuracy == 1.0
+    # The extractive stand-in cites every sentence, so nothing is dropped or repaired.
+    assert (s.dropped_sentence_rate, s.citation_repair_rate) == (0.0, 0.0)
 
 
 def test_runs_are_deterministic(
@@ -172,3 +175,31 @@ def test_cli_eval_run_writes_reports(tmp_path: Path) -> None:
     assert len(list(tmp_path.glob("*.json"))) == 1
     assert len(list(tmp_path.glob("*.md"))) == 1
     assert "Gate: **PASSED**" in result.output
+
+
+def test_dropped_sentences_and_repairs_are_reported(
+    corpus: EvalCorpus, offline: ResolvedEvalConfig
+) -> None:
+    from hybrid_rag.evals.runner import Providers
+    from hybrid_rag.factory import build_embedder, build_reranker
+    from hybrid_rag.generation.fake_llm import ScriptedLLM
+    from hybrid_rag.generation.prompts import parse_user_message
+    from hybrid_rag.providers.llm import ChatMessage
+
+    def respond(messages: Sequence[ChatMessage]) -> str:
+        if len(messages) > 2:  # repair request: refuse, so the repair is discarded
+            return "Insufficient evidence in the provided documents"
+        _, sources = parse_user_message(messages[-1].content)
+        return f"An uncited opening sentence. A cited one [{sources[0][0]}]."
+
+    s = offline.settings
+    providers = Providers(
+        build_embedder(s.embedding), build_reranker(s.reranker), ScriptedLLM(respond)
+    )
+    r = run(run_eval(corpus, s, offline.eval, offline.gate, providers=providers))
+    generated = [e for e in r.examples if e.dropped_sentences is not None]
+    assert generated and all(e.dropped_sentences == 1 for e in generated)
+    assert all(e.citation_repair_attempts == 1 for e in generated)
+    assert r.summary.dropped_sentence_rate == 1.0 and r.summary.citation_repair_rate == 1.0
+    skipped = [e for e in r.examples if e.abstention_reason == "low_retrieval_confidence"]
+    assert all(e.dropped_sentences is None for e in skipped)

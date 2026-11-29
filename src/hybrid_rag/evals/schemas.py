@@ -9,7 +9,14 @@ when you most want to compare retrieval quality.
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    NonNegativeInt,
+    model_validator,
+)
 
 from hybrid_rag.domain.models import DocId, StageTiming
 
@@ -130,6 +137,12 @@ class ExampleResult(EvalModel):
         description="Share of cited chunks that are relevant per the golden evidence."
     )
     must_include_hit_rate: Fraction | None
+    dropped_sentences: NonNegativeInt | None = Field(
+        default=None,
+        description="Substantive sentences the citation check removed from the served answer; "
+        "None when generation was skipped.",
+    )
+    citation_repair_attempts: NonNegativeInt = 0
     answer_text: str
     timings: tuple[StageTiming, ...]
     latency_ms: NonNegativeFloat
@@ -171,6 +184,13 @@ class EvalSummary(EvalModel):
     groundedness: Fraction | None = Field(description="Mean over answered (non-abstained) items.")
     citation_precision: Fraction | None
     must_include_hit_rate: Fraction | None
+    dropped_sentence_rate: Fraction | None = Field(
+        default=None,
+        description="Of generated answers, share that lost at least one uncited sentence.",
+    )
+    citation_repair_rate: Fraction | None = Field(
+        default=None, description="Of generated answers, share that needed a repair call."
+    )
     abstention: AbstentionMetrics
     latency: LatencyMetrics
     total_cost_usd: NonNegativeFloat
