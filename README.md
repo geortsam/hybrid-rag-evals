@@ -38,6 +38,7 @@ plus 14 against a real Postgres).
 9. [Testing](#testing)
 10. [Design decisions](#design-decisions)
 11. [Limitations and roadmap](#limitations-and-roadmap)
+12. [License](#license)
 
 ---
 
@@ -671,3 +672,9 @@ job summary.
 - BM25 parity between backends is close, not exact: ParadeDB quantises document lengths and
   tokenises slightly differently. Top results match on the test corpus.
 - Ingestion is synchronous per request. For large corpora, move it to a queue.
+
+---
+
+## License
+
+[MIT](LICENSE)
