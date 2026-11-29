@@ -31,6 +31,14 @@ def eval_run(
     mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
     cassette: Annotated[Path | None, typer.Option()] = None,
     split: Annotated[str | None, typer.Option(help="dev | test | all (default: config)")] = None,
+    set_: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--set",
+            help="Override a setting for this run, e.g. --set "
+            "generation.include_community_sources=true (repeatable; values are YAML).",
+        ),
+    ] = None,
     use_configured_store: Annotated[
         bool,
         typer.Option(help="Evaluate against HRAG_STORE__BACKEND (use a dedicated database)."),
@@ -47,8 +55,18 @@ def eval_run(
         raise typer.BadParameter("mode must be live, record or replay")
     if split not in (None, "dev", "test", "all"):
         raise typer.BadParameter("split must be dev, test or all")
+    from hybrid_rag.evals.config_file import parse_overrides
+
+    try:
+        overrides = parse_overrides(set_ or [])
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     resolved = load_eval_config(
-        config, mode=mode, cassette_path=str(cassette) if cassette else None, split=split
+        config,
+        overrides,
+        mode=mode,
+        cassette_path=str(cassette) if cassette else None,
+        split=split,
     )
     corpus = load_dataset(dataset)
 

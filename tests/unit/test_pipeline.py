@@ -102,5 +102,5 @@ async def test_stored_chunks_carry_title_and_metadata(
     await pipeline.ingest(CORPUS)
     hits = await memory_store.lexical_search("refund", 5)
     assert hits[0].chunk.doc_title == "Billing"
-    assert hits[0].chunk.metadata == {"team": "finance"}
+    assert hits[0].chunk.metadata == {"team": "finance", "trust": "official"}
     assert hits[0].chunk.section_path == ("Billing", "Refunds")

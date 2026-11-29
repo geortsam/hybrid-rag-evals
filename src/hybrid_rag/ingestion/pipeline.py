@@ -39,7 +39,7 @@ class IngestionPipeline:
 
     def fingerprint(self, doc: DocumentIn, content_sha256: str, config: ChunkingConfig) -> str:
         """Everything that influences stored chunks or vectors. Equal => nothing to do."""
-        payload = {
+        payload: dict[str, object] = {
             "content": content_sha256,
             "title": doc.title,
             "metadata": doc.metadata,
@@ -47,6 +47,10 @@ class IngestionPipeline:
             "chunking": config.model_dump(mode="json"),
             "embedding": [self._embedder.model, self._embedder.dimensions],
         }
+        # Only a non-default tier enters the hash, so official documents ingested before trust
+        # tiers existed keep their fingerprint and are not re-embedded on upgrade.
+        if doc.trust != "official":
+            payload["trust"] = doc.trust
         return sha256_hex(json.dumps(payload, sort_keys=True, separators=(",", ":")))
 
     async def ingest(
@@ -83,7 +87,7 @@ class IngestionPipeline:
             title=doc.title,
             text=text,
             config=config,
-            metadata=doc.metadata,
+            metadata=doc.stored_metadata(),
             tokenizer=self._tokenizer,
         )
         embeddings = await self._embedder.embed_documents([c.contextual_text() for c in chunks])
@@ -95,7 +99,7 @@ class IngestionPipeline:
             mime_type=doc.mime_type,
             content_sha256=sha,
             ingest_fingerprint=fp,
-            metadata=doc.metadata,
+            metadata=doc.stored_metadata(),
             created_at=existing.created_at if existing else now,
             updated_at=now,
         )

@@ -84,6 +84,12 @@ class GenerationSettings(_Section):
         description="A repair call sees the passages the answer already cites plus this many "
         "top-ranked ones, not the whole context. Set it to max_context_chunks to resend all.",
     )
+    include_community_sources: bool = Field(
+        default=False,
+        description="Let answers use documents ingested with trust=community. Off by default: "
+        "a cited passage proves attribution, not truth, and untrusted pages can carry injected "
+        "instructions. Requests can opt in with include_community.",
+    )
     max_concurrency: Annotated[int, Field(ge=1, le=1024)] = Field(
         default=8, description="Concurrent LLM calls per process (protects local GPU servers)."
     )

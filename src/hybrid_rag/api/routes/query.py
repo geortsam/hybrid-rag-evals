@@ -28,6 +28,7 @@ async def query(body: QueryRequest, request: Request, c: ContainerDep) -> QueryR
         top_n=body.top_n,
         filters=body.filters,
         min_rerank_score=body.min_rerank_score,
+        include_community=body.include_community,
         trace=TraceRecorder(request_id=rid),
     )
     log.info(

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from hybrid_rag.config import AbstentionSettings, GenerationSettings
 from hybrid_rag.domain.models import (
+    TRUST_KEY,
     CitationVerification,
     GroundedAnswer,
     Metadata,
@@ -74,11 +75,17 @@ class GroundedAnswerer:
         top_n: int | None = None,
         filters: Metadata | None = None,
         min_rerank_score: float | None = None,
+        include_community: bool | None = None,
         trace: TraceRecorder | None = None,
     ) -> AnswerOutcome:
         trace = trace or TraceRecorder()
         retrieval = await self._retriever.retrieve(
-            RetrievalQuery(text=question, top_n=top_n, filters=filters or {}), trace
+            RetrievalQuery(
+                text=question,
+                top_n=top_n,
+                filters=self.answer_filters(filters, include_community),
+            ),
+            trace,
         )
         threshold = self._abst.min_rerank_score if min_rerank_score is None else min_rerank_score
         reason = pre_generation_gate(
@@ -109,6 +116,22 @@ class GroundedAnswerer:
             prompt, completion.text, answer, verification, trace
         )
         return self._outcome(answer, retrieval, context, verification, trace)
+
+    def answer_filters(self, filters: Metadata | None, include_community: bool | None) -> Metadata:
+        """The store filters an answer uses: community sources are left out unless allowed.
+
+        Filtering in the store, rather than after retrieval, keeps untrusted chunks from
+        taking reranker slots or raising the confidence that lets a question past the gate.
+        """
+        allowed = (
+            self._gen.include_community_sources if include_community is None else include_community
+        )
+        merged = dict(filters or {})
+        if TRUST_KEY in merged and not allowed:
+            raise ValueError(f"filtering on {TRUST_KEY!r} requires include_community=true")
+        if not allowed:
+            merged[TRUST_KEY] = "official"
+        return merged
 
     async def _repair(
         self,

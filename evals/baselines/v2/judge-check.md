@@ -1,4 +1,4 @@
-# Judge check `20261129T143026Z-judge`
+# Judge check `20261129T185749Z-judge`
 
 - Dataset: **orbitra-judge-calibration** v1.0 (60 labelled claims)
 - Judge: `google/gemini-3.8-flash` - unparseable outputs: 0

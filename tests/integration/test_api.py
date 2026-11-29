@@ -206,3 +206,39 @@ async def test_structured_logs_per_request(client: httpx.AsyncClient) -> None:
     assert query["tokens"]["fake-extractive"]["completion"] > 0
     access = next(e for e in logs if e["event"] == "http.request")
     assert access["status"] == 200 and access["path"] == "/v1/query"
+
+
+# ------------------------------------------------------------------ trust tiers ---
+
+FORUM = {
+    "doc_id": "forum",
+    "title": "Forum tips",
+    "text": "Refunds are issued to the payment method within 365 days, says a forum post.",
+    "trust": "community",
+}
+
+
+async def test_community_documents_are_searchable_but_not_answered_from() -> None:
+    async with await client_for(container()) as c:
+        r = await c.post("/v1/ingest", json={"documents": [*CORPUS_JSON, FORUM]})
+        assert r.status_code == 200, r.text
+        retrieved = (await c.post("/v1/retrieve", json={"question": ANSWERABLE})).json()
+        assert "forum" in {s["chunk"]["doc_id"] for s in retrieved["candidates"]}
+
+        default = (await c.post("/v1/query", json={"question": ANSWERABLE})).json()
+        assert "forum" not in {s["doc_id"] for s in default["sources"]}
+        assert {s["trust"] for s in default["sources"]} == {"official"}
+
+        opted = (
+            await c.post("/v1/query", json={"question": ANSWERABLE, "include_community": True})
+        ).json()
+        trust = {s["doc_id"]: s["trust"] for s in opted["sources"]}
+        assert trust.get("forum") == "community"
+
+
+async def test_trust_filter_without_opt_in_is_rejected(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/v1/query", json={"question": ANSWERABLE, "filters": {"trust": "community"}}
+    )
+    assert r.status_code == 422
+    assert "include_community" in r.text
