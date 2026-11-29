@@ -1,5 +1,7 @@
 # Hybrid RAG with grounded citations and an evaluation harness
 
+[![CI](https://github.com/geortsam/hybrid-rag-evals/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/geortsam/hybrid-rag-evals/actions/workflows/ci.yml?query=branch%3Amain)
+
 A retrieval-augmented generation service that **only answers what its documents support**:
 
 - **Hybrid retrieval**: dense vectors (pgvector HNSW) and BM25 (ParadeDB `pg_search`), fused with
