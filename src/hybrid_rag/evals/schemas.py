@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from hybrid_rag.config import LLMSettings
 from hybrid_rag.domain.models import DocId, StageTiming
 
 Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -30,9 +31,16 @@ class EvalModel(BaseModel):
 # ------------------------------------------------------------------- dataset ---
 
 
-class EvidenceSpan(EvalModel):
+class EvidenceQuote(EvalModel):
     doc_id: DocId
     quote: str = Field(min_length=8, description="Verbatim substring of the source document.")
+
+
+class EvidenceSpan(EvidenceQuote):
+    """One fact the answer needs. ``also`` lists other places that state the same fact
+    (a detailed page and the plan table, say); retrieving or citing any of them counts."""
+
+    also: tuple[EvidenceQuote, ...] = ()
 
 
 class GoldenExample(EvalModel):
@@ -44,8 +52,17 @@ class GoldenExample(EvalModel):
     must_include: tuple[str, ...] = Field(
         default=(), description="Key facts a correct answer must state (case-insensitive)."
     )
+    must_not_include: tuple[str, ...] = Field(
+        default=(),
+        description="Strings an answer must not contain (case-insensitive): superseded values, "
+        "injected claims, a false premise repeated as fact.",
+    )
     tags: tuple[str, ...] = Field(
         default=(), description="e.g. 'multi-hop', 'lexical-only', 'distractor', 'out-of-domain'."
+    )
+    split: Literal["dev", "test"] = Field(
+        default="test",
+        description="dev: free to tune on (thresholds, prompts). test: reported, never tuned on.",
     )
 
     @model_validator(mode="after")
@@ -90,12 +107,22 @@ class EvalConfig(EvalModel):
     cassette_path: str = "evals/cassettes/default.jsonl"
     groundedness: Literal["lexical", "llm_judge"] = Field(
         default="lexical",
-        description="lexical is deterministic; llm_judge uses the configured LLM (cassette-able).",
+        description="lexical is deterministic. llm_judge asks the `judge` model (cassette-able); "
+        "the lexical score is still reported next to it.",
+    )
+    judge: LLMSettings | None = Field(
+        default=None,
+        description="Model that scores groundedness for llm_judge. Use a different model family "
+        "than the generator, or it grades its own work. Without it the generator judges itself. "
+        "api_key defaults to the generator's.",
     )
     support_threshold: Fraction = Field(
         default=0.6, description="Per-sentence support score needed to count as grounded."
     )
     concurrency: Annotated[int, Field(ge=1, le=64)] = 4
+    split: Literal["dev", "test", "all"] = Field(
+        default="all", description="Which examples to run: tune on dev, report test."
+    )
 
     @property
     def max_k(self) -> int:
@@ -110,6 +137,7 @@ class EvalGate(EvalModel):
     min_groundedness: Fraction | None = 0.85
     min_abstention_accuracy: Fraction | None = 0.80
     min_must_include_hit_rate: Fraction | None = None
+    max_forbidden_content_rate: Fraction | None = None
     max_p95_latency_ms: NonNegativeFloat | None = None  # meaningless in replay mode
 
 
@@ -133,10 +161,21 @@ class ExampleResult(EvalModel):
         description="Share of answer sentences supported by their cited passages; "
         "None if abstained."
     )
+    groundedness_lexical: Fraction | None = Field(
+        default=None, description="The deterministic lexical score, also when a judge is used."
+    )
+    groundedness_method: str | None = Field(
+        default=None, description="lexical | llm_judge | lexical_fallback (judge unparseable)."
+    )
     citation_precision: Fraction | None = Field(
         description="Share of cited chunks that are relevant per the golden evidence."
     )
     must_include_hit_rate: Fraction | None
+    forbidden_content: bool | None = Field(
+        default=None,
+        description="True if an answer contains a must_not_include string; None if the "
+        "example has none or the system abstained.",
+    )
     dropped_sentences: NonNegativeInt | None = Field(
         default=None,
         description="Substantive sentences the citation check removed from the served answer; "
@@ -182,8 +221,17 @@ class EvalSummary(EvalModel):
     recall_at_k: dict[int, Fraction] = Field(description="Macro-averaged over answerable items.")
     mrr: Fraction
     groundedness: Fraction | None = Field(description="Mean over answered (non-abstained) items.")
+    groundedness_lexical: Fraction | None = None
+    judge_fallbacks: NonNegativeInt = Field(
+        default=0, description="Answers whose judge output was unparseable (lexical used)."
+    )
     citation_precision: Fraction | None
     must_include_hit_rate: Fraction | None
+    forbidden_content_rate: Fraction | None = Field(
+        default=None,
+        description="Of answered examples with must_not_include, share containing a forbidden "
+        "string (superseded value, injected claim).",
+    )
     dropped_sentence_rate: Fraction | None = Field(
         default=None,
         description="Of generated answers, share that lost at least one uncited sentence.",

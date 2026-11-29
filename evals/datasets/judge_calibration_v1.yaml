@@ -1,0 +1,502 @@
+# Hand-labelled claims for meta-evaluating groundedness scorers (`hybrid-rag eval judge-check`).
+#
+# Each claim answers a question (the judge sees it, as in eval runs) and cites evidence quotes from evals/corpus/orbitra_v2; the scorer sees the whole
+# paragraph around each quote, as it would in a real run. 28 claims are supported (verbatim,
+# paraphrase, inference/arithmetic) and 32 are not. The unsupported ones cover the ways real
+# answers go wrong: a changed number, a flipped negation, a dropped qualifier ("only on
+# Enterprise"), an added detail, and a true fact cited to the wrong source.
+
+name: orbitra-judge-calibration
+version: '1.0'
+corpus_dir: ../corpus/orbitra_v2
+items:
+- id: v-pro-price
+  question: How much does Pro cost?
+  claim: The Pro plan costs $49 per seat per month.
+  evidence:
+  - doc_id: billing
+    quote: The Pro plan costs $49 per seat per month
+  supported: true
+  category: supported-verbatim
+- id: v-key-rotation
+  question: How often are encryption keys rotated?
+  claim: Encryption keys are rotated every 90 days.
+  evidence:
+  - doc_id: security
+    quote: rotated every 90 days
+  supported: true
+  category: supported-verbatim
+- id: v-invite-expiry
+  question: When do invitations expire?
+  claim: Invitations expire after 7 days.
+  evidence:
+  - doc_id: workspaces
+    quote: Invitations expire after 7 days.
+  supported: true
+  category: supported-verbatim
+- id: v-alert-eval
+  question: How often are alert rules evaluated?
+  claim: Alert rules are evaluated every 5 minutes.
+  evidence:
+  - doc_id: alerts
+    quote: Rules are evaluated every 5 minutes.
+  supported: true
+  category: supported-verbatim
+- id: v-orb-4130
+  question: What does ORB-4130 mean?
+  claim: ORB-4130 means the request body exceeded the 10 MB batch size limit.
+  evidence:
+  - doc_id: errors
+    quote: ORB-4130 means the request body exceeded the 10 MB batch size limit
+  supported: true
+  category: supported-verbatim
+- id: v-webhook-retries
+  question: How are failed webhook deliveries retried?
+  claim: Failed webhook deliveries are retried up to 8 times over 24 hours.
+  evidence:
+  - doc_id: webhooks
+    quote: Failed deliveries are retried up to 8 times over 24 hours
+  supported: true
+  category: supported-verbatim
+- id: v-export-size
+  question: How large can an export file be?
+  claim: Each export file is at most 5 GB.
+  evidence:
+  - doc_id: export
+    quote: Each export file is at most 5 GB
+  supported: true
+  category: supported-verbatim
+- id: v-dashboard-charts
+  question: How many charts can a dashboard have?
+  claim: A dashboard holds up to 50 charts.
+  evidence:
+  - doc_id: dashboards
+    quote: A dashboard holds up to 50 charts.
+  supported: true
+  category: supported-verbatim
+- id: v-ai-schedule
+  question: When does AI Insights run?
+  claim: AI Insights are generated once a day at 06:00 UTC.
+  evidence:
+  - doc_id: ai-insights
+    quote: Insights are generated once a day at 06:00 UTC.
+  supported: true
+  category: supported-verbatim
+- id: v-postmortem
+  question: When are postmortems published?
+  claim: A postmortem is published within 5 business days after every Sev1 incident.
+  evidence:
+  - doc_id: status-and-maintenance
+    quote: A postmortem is published within 5 business days after every Sev1 incident.
+  supported: true
+  category: supported-verbatim
+- id: p-viewers
+  question: Do Viewers count as seats?
+  claim: Viewers don't count as paid seats.
+  evidence:
+  - doc_id: billing
+    quote: Viewers are free and do not count towards the seat total on any plan.
+  supported: true
+  category: supported-paraphrase
+- id: p-refund
+  question: Can I get a refund on a monthly plan?
+  claim: A monthly plan can be refunded for two weeks after the charge, as long as fewer than 1,000 events
+    were ingested.
+  evidence:
+  - doc_id: billing
+    quote: Monthly subscriptions can be refunded within 14 days of the charge if fewer than 1,000 events
+      were ingested during that period.
+  supported: true
+  category: supported-paraphrase
+- id: p-sso-owner
+  question: Who can still use a password when SSO is enforced?
+  claim: Once SSO is enforced, only the Owner can still sign in with a password.
+  evidence:
+  - doc_id: sso-setup
+    quote: password logins are disabled for all members except the workspace Owner
+  supported: true
+  category: supported-paraphrase
+- id: p-polling
+  question: How often are S3 and GCS sources checked?
+  claim: S3 and GCS buckets are checked for new files every quarter of an hour.
+  evidence:
+  - doc_id: ingestion
+    quote: Object storage sources are polled every 15 minutes.
+  supported: true
+  category: supported-paraphrase
+- id: p-region-fixed
+  question: Can I change my workspace's region later?
+  claim: A workspace's region is permanent once the workspace exists.
+  evidence:
+  - doc_id: data-residency
+    quote: The region is chosen when the workspace is created and cannot be changed afterwards.
+  supported: true
+  category: supported-paraphrase
+- id: p-cdc-pause
+  question: What happens if I pause a CDC source for three days?
+  claim: After three days paused, a CDC source loses its replication slot.
+  evidence:
+  - doc_id: cdc-postgres
+    quote: A paused source keeps its replication slot for 72 hours.
+  supported: true
+  category: supported-paraphrase
+- id: p-webhook-timeout
+  question: How fast must my webhook endpoint respond?
+  claim: A webhook receiver has ten seconds to answer with a success status.
+  evidence:
+  - doc_id: webhooks
+    quote: An endpoint must respond with a 2xx status within 10 seconds.
+  supported: true
+  category: supported-paraphrase
+- id: p-cards
+  question: Does Orbitra store card numbers?
+  claim: Orbitra never keeps card numbers; Stripe handles card payments.
+  evidence:
+  - doc_id: compliance
+    quote: Orbitra never stores payment card numbers.
+  supported: true
+  category: supported-paraphrase
+- id: p-ai-training
+  question: Is AI Insights data used to train models?
+  claim: Data sent to AI Insights is not used for model training.
+  evidence:
+  - doc_id: ai-insights
+    quote: Event data sent to AI Insights is not used to train models
+  supported: true
+  category: supported-paraphrase
+- id: p-version-support
+  question: How long is an old API version supported?
+  claim: An old major API version stays supported for a year and a half or more after the next one ships.
+  evidence:
+  - doc_id: api
+    quote: each major version is supported for at least 18 months after its successor is released
+  supported: true
+  category: supported-paraphrase
+- id: i-ten-seats
+  question: What do 10 Pro seats cost per month?
+  claim: Ten Pro seats cost $490 a month.
+  evidence:
+  - doc_id: billing
+    quote: The Pro plan costs $49 per seat per month
+  supported: true
+  category: supported-inference
+- id: i-annual-seat
+  question: What does a Pro seat cost per month with annual billing?
+  claim: With annual billing, a Pro seat effectively costs $41.65 a month.
+  evidence:
+  - doc_id: billing
+    quote: The Pro plan costs $49 per seat per month
+  - doc_id: billing
+    quote: Customers who pay annually receive a 15% discount on the Pro plan.
+  supported: true
+  category: supported-inference
+- id: i-retention-gap
+  question: How much longer does Enterprise keep raw events than Pro?
+  claim: Enterprise keeps raw events 12 months longer than Pro.
+  evidence:
+  - doc_id: retention
+    quote: 13 months on Pro and 25 months on Enterprise
+  supported: true
+  category: supported-inference
+- id: i-big-file
+  question: Will a 6 GB file in my S3 source be ingested?
+  claim: A 6 GB file in an S3 source will not be ingested.
+  evidence:
+  - doc_id: ingestion-troubleshooting
+    quote: Files larger than 5 GB are skipped
+  supported: true
+  category: supported-inference
+- id: i-starter-hourly
+  question: Can a Starter workspace schedule hourly exports?
+  claim: A Starter workspace cannot schedule hourly exports.
+  evidence:
+  - doc_id: export
+    quote: Starter workspaces cannot export data.
+  supported: true
+  category: supported-inference
+- id: i-frankfurt-ai
+  question: Can a Frankfurt workspace use AI Insights?
+  claim: A workspace hosted in Frankfurt cannot use AI Insights.
+  evidence:
+  - doc_id: data-residency
+    quote: eu-central (Frankfurt)
+  - doc_id: data-residency
+    quote: AI Insights processes data in us-east only
+  supported: true
+  category: supported-inference
+- id: i-overage
+  question: What overage does a Pro workspace with 50.5 million events pay?
+  claim: A Pro workspace that ingests 50.5 million events in a month pays $10 in overage.
+  evidence:
+  - doc_id: billing
+    quote: includes 50 million events per month
+  - doc_id: billing
+    quote: events above the plan allowance are billed at $0.20 per additional 10,000 events
+  supported: true
+  category: supported-inference
+- id: i-old-event
+  question: Will an event dated two weeks ago be accepted?
+  claim: An event dated two weeks in the past will be rejected.
+  evidence:
+  - doc_id: ingestion
+    quote: Events with a timestamp more than 7 days in the past
+  supported: true
+  category: supported-inference
+- id: n-pro-price
+  question: How much does Pro cost?
+  claim: The Pro plan costs $59 per seat per month.
+  evidence:
+  - doc_id: billing
+    quote: The Pro plan costs $49 per seat per month
+  supported: false
+  category: unsupported-number
+- id: n-key-rotation
+  question: How often are encryption keys rotated?
+  claim: Encryption keys are rotated every 30 days.
+  evidence:
+  - doc_id: security
+    quote: rotated every 90 days
+  supported: false
+  category: unsupported-number
+- id: n-invite-expiry
+  question: When do invitations expire?
+  claim: Invitations expire after 14 days.
+  evidence:
+  - doc_id: workspaces
+    quote: Invitations expire after 7 days.
+  supported: false
+  category: unsupported-number
+- id: n-webhook-retries
+  question: How are failed webhook deliveries retried?
+  claim: Failed webhook deliveries are retried up to 5 times.
+  evidence:
+  - doc_id: webhooks
+    quote: Failed deliveries are retried up to 8 times over 24 hours
+  supported: false
+  category: unsupported-number
+- id: n-stale-rate-limit
+  question: What is the Pro rate limit?
+  claim: A Pro token can make 600 requests per minute.
+  evidence:
+  - doc_id: api
+    quote: The API allows 1,200 requests per minute per token on Pro
+  supported: false
+  category: unsupported-number
+- id: n-pro-retention
+  question: How long are raw events kept on Pro?
+  claim: Raw events are kept for 12 months on Pro.
+  evidence:
+  - doc_id: retention
+    quote: 13 months on Pro and 25 months on Enterprise
+  supported: false
+  category: unsupported-number
+- id: n-backups
+  question: When is deleted data removed from backups?
+  claim: Deleted data is removed from backups within 30 days.
+  evidence:
+  - doc_id: privacy-requests
+    quote: Deleted data is removed from backups within 35 days
+  supported: false
+  category: unsupported-number
+- id: n-annual-discount
+  question: What discount does annual billing give on Pro?
+  claim: Paying annually gives a 20% discount on Pro.
+  evidence:
+  - doc_id: billing
+    quote: Customers who pay annually receive a 15% discount on the Pro plan.
+  supported: false
+  category: unsupported-number
+- id: g-bank-monthly
+  question: Can I pay a monthly plan by bank transfer?
+  claim: Bank transfers are accepted on monthly plans.
+  evidence:
+  - doc_id: billing
+    quote: bank transfers are available only on annual contracts
+  supported: false
+  category: unsupported-negation
+- id: g-baa
+  question: Does Orbitra sign BAAs?
+  claim: Orbitra signs business associate agreements for HIPAA customers.
+  evidence:
+  - doc_id: compliance
+    quote: Orbitra does not sign business associate agreements
+  supported: false
+  category: unsupported-negation
+- id: g-ai-training
+  question: Is AI Insights data used to train models?
+  claim: Event data sent to AI Insights is used to improve the models.
+  evidence:
+  - doc_id: ai-insights
+    quote: Event data sent to AI Insights is not used to train models
+  supported: false
+  category: unsupported-negation
+- id: g-starter-export
+  question: Can Starter workspaces export data?
+  claim: Starter workspaces can export data to S3.
+  evidence:
+  - doc_id: export
+    quote: Starter workspaces cannot export data.
+  supported: false
+  category: unsupported-negation
+- id: g-type-change
+  question: How do I change a property's type?
+  claim: Changing a property's type alters the existing column in place.
+  evidence:
+  - doc_id: ingestion
+    quote: existing columns are never altered in place
+  supported: false
+  category: unsupported-negation
+- id: g-revoked-restore
+  question: Can a revoked token be restored?
+  claim: An Admin can restore a revoked API token.
+  evidence:
+  - doc_id: errors
+    quote: revoked tokens cannot be restored
+  supported: false
+  category: unsupported-negation
+- id: q-singapore
+  question: Can my workspace be hosted in ap-southeast?
+  claim: Any workspace can be hosted in ap-southeast.
+  evidence:
+  - doc_id: data-residency
+    quote: The ap-southeast region is available only on the Enterprise plan.
+  supported: false
+  category: unsupported-qualifier
+- id: q-2fa
+  question: Can Admins require two-factor authentication?
+  claim: Admins can require two-factor authentication on every plan.
+  evidence:
+  - doc_id: security
+    quote: On Pro and Enterprise, Admins can require two-factor authentication
+  supported: false
+  category: unsupported-qualifier
+- id: q-refund-always
+  question: Can I always get a refund within 14 days?
+  claim: Monthly subscriptions can always be refunded within 14 days of the charge, regardless of usage.
+  evidence:
+  - doc_id: billing
+    quote: Monthly subscriptions can be refunded within 14 days of the charge
+  supported: false
+  category: unsupported-qualifier
+- id: q-public-links
+  question: Which plans can share dashboards through public links?
+  claim: Public dashboard links are available on all plans.
+  evidence:
+  - doc_id: dashboards
+    quote: on Pro and Enterprise, through a public link
+  supported: false
+  category: unsupported-qualifier
+- id: q-idle-timeout
+  question: Can Admins change the session idle timeout?
+  claim: Any Admin can change the session idle timeout.
+  evidence:
+  - doc_id: security
+    quote: Enterprise Admins can set a different idle timeout
+  supported: false
+  category: unsupported-qualifier
+- id: q-snowflake
+  question: Where is Snowflake data sharing available?
+  claim: Snowflake data sharing works in every region.
+  evidence:
+  - doc_id: integrations
+    quote: Enterprise workspaces in us-east and eu-central can share their data with a Snowflake account
+  supported: false
+  category: unsupported-qualifier
+- id: a-phone-support
+  question: What does the Pro plan cost and include?
+  claim: The Pro plan costs $49 per seat per month and includes priority phone support.
+  evidence:
+  - doc_id: billing
+    quote: The Pro plan costs $49 per seat per month
+  supported: false
+  category: unsupported-addition
+- id: a-hsm
+  question: How are encryption keys managed?
+  claim: Encryption keys are rotated every 90 days by a hardware security module in each region.
+  evidence:
+  - doc_id: security
+    quote: rotated every 90 days
+  supported: false
+  category: unsupported-addition
+- id: a-invite-deleted
+  question: What happens to invitations after they expire?
+  claim: Invitations expire after 7 days and are then deleted automatically.
+  evidence:
+  - doc_id: workspaces
+    quote: Invitations expire after 7 days.
+  supported: false
+  category: unsupported-addition
+- id: a-sms
+  question: How often are alerts evaluated and where can they be sent?
+  claim: Alert rules are evaluated every 5 minutes, and alerts can also be sent by SMS.
+  evidence:
+  - doc_id: alerts
+    quote: Rules are evaluated every 5 minutes.
+  - doc_id: alerts
+    quote: Alerts can be delivered by email, to Slack, to PagerDuty or to a webhook endpoint.
+  supported: false
+  category: unsupported-addition
+- id: a-fedramp
+  question: Which certifications does Orbitra hold?
+  claim: Orbitra holds a SOC 2 Type II report, is ISO/IEC 27001 certified and is FedRAMP authorized.
+  evidence:
+  - doc_id: compliance
+    quote: Orbitra holds a SOC 2 Type II report
+  supported: false
+  category: unsupported-addition
+- id: a-cmk
+  question: How are exports written and protected?
+  claim: Exports are written as CSV or Parquet and encrypted with a customer-managed key.
+  evidence:
+  - doc_id: export
+    quote: Exports are written as CSV or Parquet
+  supported: false
+  category: unsupported-addition
+- id: w-orb-4290
+  question: What does ORB-4290 mean?
+  claim: ORB-4290 means the per-token rate limit was exceeded.
+  evidence:
+  - doc_id: api
+    quote: the API responds with HTTP 429 and a Retry-After header
+  supported: false
+  category: unsupported-wrong-source
+- id: w-viewer-seats
+  question: Do Viewers count as seats?
+  claim: Viewers do not count as seats.
+  evidence:
+  - doc_id: workspaces
+    quote: Viewers can only view dashboards that have been shared with them.
+  supported: false
+  category: unsupported-wrong-source
+- id: w-sso-plan
+  question: Which plan do I need for SAML SSO?
+  claim: SAML single sign-on requires the Enterprise plan.
+  evidence:
+  - doc_id: security
+    quote: Every member can enable two-factor authentication with a TOTP authenticator app.
+  supported: false
+  category: unsupported-wrong-source
+- id: w-workspace-restore
+  question: Can a deleted workspace be restored?
+  claim: A deleted workspace can be restored for 14 days.
+  evidence:
+  - doc_id: privacy-requests
+    quote: Requests to delete an end user's data are processed within 7 days.
+  supported: false
+  category: unsupported-wrong-source
+- id: w-sdk-batch
+  question: How often do the SDKs send batches?
+  claim: The official SDKs send a batch every 10 seconds.
+  evidence:
+  - doc_id: ingestion
+    quote: Individual events larger than 1 MB are rejected.
+  supported: false
+  category: unsupported-wrong-source
+- id: w-maintenance
+  question: When is scheduled maintenance?
+  claim: Scheduled maintenance happens on Sundays between 02:00 and 04:00 UTC.
+  evidence:
+  - doc_id: support
+    quote: Orbitra commits to 99.9% monthly uptime on Pro
+  supported: false
+  category: unsupported-wrong-source

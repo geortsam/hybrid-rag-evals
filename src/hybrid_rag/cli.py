@@ -30,6 +30,7 @@ def eval_run(
     out: Annotated[Path, typer.Option(file_okay=False)] = Path("evals/reports"),
     mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
     cassette: Annotated[Path | None, typer.Option()] = None,
+    split: Annotated[str | None, typer.Option(help="dev | test | all (default: config)")] = None,
     use_configured_store: Annotated[
         bool,
         typer.Option(help="Evaluate against HRAG_STORE__BACKEND (use a dedicated database)."),
@@ -44,8 +45,10 @@ def eval_run(
 
     if mode not in (None, "live", "record", "replay"):
         raise typer.BadParameter("mode must be live, record or replay")
+    if split not in (None, "dev", "test", "all"):
+        raise typer.BadParameter("split must be dev, test or all")
     resolved = load_eval_config(
-        config, mode=mode, cassette_path=str(cassette) if cassette else None
+        config, mode=mode, cassette_path=str(cassette) if cassette else None, split=split
     )
     corpus = load_dataset(dataset)
 
@@ -81,20 +84,79 @@ def eval_calibrate(
         Path | None, typer.Option("--config", "-c", exists=True, dir_okay=False)
     ] = None,
     mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
+    split: Annotated[
+        str | None, typer.Option(help="dev | test | all (default: dev if the dataset has one)")
+    ] = None,
 ) -> None:
-    """Sweep the abstention threshold (one run with the gate disabled) and recommend one."""
+    """Sweep the abstention threshold (one run with the gate disabled) and recommend one.
+
+    Calibrate on dev and report on test: a threshold tuned on the reported examples looks
+    better than it will be in production.
+    """
     from hybrid_rag.evals.config_file import load_eval_config
     from hybrid_rag.evals.dataset import load_dataset
     from hybrid_rag.evals.report import calibrate, render_calibration
     from hybrid_rag.evals.runner import run_eval
 
-    resolved = load_eval_config(config, mode=mode)
+    corpus = load_dataset(dataset)
+    if split is None:
+        split = "dev" if any(e.split == "dev" for e in corpus.dataset.examples) else "all"
+    resolved = load_eval_config(config, mode=mode, split=split)
+    # Calibration only needs abstention outcomes; judging groundedness here would be spend.
+    cal_eval = resolved.eval.model_copy(update={"groundedness": "lexical"})
     s = resolved.settings
     ungated = s.model_copy(
         update={"abstention": s.abstention.model_copy(update={"min_rerank_score": 0.0})}
     )
-    report = _async.run(run_eval(load_dataset(dataset), ungated, resolved.eval, resolved.gate))
+    typer.echo(f"calibrating on split: {split}", err=True)
+    report = _async.run(run_eval(corpus, ungated, cal_eval, resolved.gate))
     typer.echo(render_calibration(calibrate(report)))
+
+
+@eval_app.command("judge-check")
+def eval_judge_check(
+    dataset: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    config: Annotated[
+        Path | None, typer.Option("--config", "-c", exists=True, dir_okay=False)
+    ] = None,
+    mode: Annotated[str | None, typer.Option(help="live | record | replay")] = None,
+    out: Annotated[Path, typer.Option(file_okay=False)] = Path("evals/reports"),
+) -> None:
+    """Score the configured judge (and the lexical scorer) against hand-labelled claims."""
+    from hybrid_rag.evals.config_file import load_eval_config
+    from hybrid_rag.evals.judge_check import load_judge_set, render_judge_check, run_judge_check
+    from hybrid_rag.evals.runner import build_providers
+
+    resolved = load_eval_config(config, mode=mode)
+    cfg = resolved.eval.model_copy(update={"groundedness": "llm_judge"})
+    data, passages = load_judge_set(dataset)
+
+    async def run() -> object:
+        providers = build_providers(resolved.settings, cfg)
+        try:
+            assert providers.judge is not None
+            return await run_judge_check(
+                data,
+                passages,
+                providers.judge,
+                lexical_threshold=cfg.support_threshold,
+                concurrency=cfg.concurrency,
+            )
+        finally:
+            if providers.cassette is not None:
+                providers.cassette.save()
+            await providers.aclose()
+
+    from hybrid_rag.evals.judge_check import JudgeCheckReport
+
+    report = _async.run(run())
+    assert isinstance(report, JudgeCheckReport)
+    out.mkdir(parents=True, exist_ok=True)
+    stem = out / report.run_id
+    stem.with_suffix(".json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    markdown = render_judge_check(report)
+    stem.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    typer.echo(markdown)
 
 
 @eval_app.command("compare")

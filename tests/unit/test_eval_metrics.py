@@ -9,6 +9,7 @@ from hybrid_rag.evals.groundedness import (
 )
 from hybrid_rag.evals.metrics import (
     abstention_metrics,
+    contains_any,
     covers,
     evidence_ranks,
     lexical_support,
@@ -45,7 +46,7 @@ def test_covers_requires_same_doc_and_half_the_quote() -> None:
 
 def test_recall_mrr_for_multi_hop() -> None:
     ranked = [chunk("x", 0, 0, 10), chunk("a", 0, 0, 100), chunk("b", 3, 300, 400)]
-    evidence = [("a", (10, 50)), ("b", (310, 350)), ("c", (0, 10))]
+    evidence = [[("a", (10, 50))], [("b", (310, 350))], [("c", (0, 10))]]
     ranks = evidence_ranks(ranked, evidence)
     assert ranks == [2, 3, None]
     assert recall_at_k(ranks, 1) == 0.0
@@ -124,3 +125,19 @@ async def test_llm_judge_and_fallback() -> None:
     assert (judged.score, judged.method) == (0.0, "llm_judge")
     fallback = await judge_groundedness(answer, PASSAGES, ScriptedLLM(["I think so"]), 0.6)
     assert (fallback.score, fallback.method) == (1.0, "lexical_fallback")
+
+
+def test_any_listed_place_satisfies_a_fact() -> None:
+    table = chunk("plans", 0, 0, 100)
+    detail = chunk("alerts", 0, 0, 100)
+    fact = [("alerts", (10, 60)), ("plans", (20, 70))]  # stated on two pages
+    assert evidence_ranks([table, detail], [fact]) == [1]
+    assert relevant_ranks([table, detail], [fact]) == [1, 2]
+    assert evidence_ranks([chunk("other", 0, 0, 100)], [fact]) == [None]
+
+
+def test_contains_any_alternatives() -> None:
+    assert contains_any("Limit is 1200 per minute", "1,200|1200")
+    assert contains_any("ROTATED EVERY 90 DAYS", "90 days")
+    assert not contains_any("600 per minute", "1,200|1200")
+    assert not contains_any("anything", " | ")

@@ -11,16 +11,20 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Explicit abstention** (`Insufficient evidence in the provided documents`) when retrieval
   confidence is below a calibrated threshold, when the model declines, or when nothing survives
   citation checks.
-- **A deterministic evaluation harness**: Recall@k, MRR, groundedness, citation precision,
-  abstention accuracy, and p50/p95 latency on a golden dataset that includes unanswerable
-  questions. CI runs it on every change as a quality gate.
+- **A deterministic evaluation harness**: Recall@k, MRR, judged and lexical groundedness,
+  citation precision, answer facts, forbidden content, abstention and p50/p95 latency. It runs
+  on a 153-question golden set with a dev/test split, built around the cases where RAG fails:
+  superseded docs, exceptions, tables, arithmetic, false premises, prompt injection and
+  near-miss distractors. Groundedness is scored by a judge from a different model family,
+  whose own accuracy is measured against hand-labelled claims. Real-model runs are recorded
+  and replay exactly without a key, and CI runs the offline gates on every change.
 - **Pluggable model providers**: any OpenAI-compatible endpoint (Ollama, vLLM, TGI, LiteLLM,
   OpenAI), the native Anthropic API, local or HTTP cross-encoders, and deterministic offline
   fakes that let the full stack run without a network.
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 248 tests (232 offline in about 5 s,
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 266 tests (250 offline in about 12 s,
 plus 16 against a real Postgres).
 
 ---
@@ -155,11 +159,12 @@ src/hybrid_rag/
 ├── api/                     app factory · DI container · middleware · error mapping · routes
 └── evals/                   dataset integrity · metrics · groundedness · cassettes · runner · reports
 evals/
-├── corpus/orbitra/          9 docs about a fictional SaaS product
-├── datasets/golden_v1.yaml  46 questions (34 answerable incl. multi-hop, 12 unanswerable)
-├── configs/                 offline.yaml (CI gate) · openrouter-*.yaml (cloud) · local-ollama.yaml
+├── corpus/orbitra/          v1: 9 docs about a fictional SaaS product
+├── corpus/orbitra_v2/       v2: 31 docs incl. a stale FAQ, a legacy API page and an injection
+├── datasets/                golden_v1 (46 Qs) · golden_v2 (153 Qs, dev/test) · judge_calibration_v1 (60 claims)
+├── configs/                 offline.yaml · offline-v2.yaml (CI gates) · openrouter-*.yaml · local-ollama.yaml
 ├── cassettes/               recorded real-model responses (replay = free, offline, exact)
-└── baselines/               committed reference reports for `eval compare`
+└── baselines/               reference reports: offline (v1) · v1/ (retired) · v2/ (current)
 migrations/0001_init.sql     documents, chunks, HNSW + BM25 indexes, pinned embedding space
 tests/                       unit/ · contract/ (shared store behaviour) · integration/ · pg/
 ```
@@ -173,8 +178,8 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 232 tests, offline, ~5 s
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml
+pytest                                              # 250 tests, offline, ~12 s
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
 Run the API on deterministic fakes and ask it something:
@@ -310,14 +315,46 @@ verified citation, or an abstention without the canonical message, impossible to
 
 ```mermaid
 flowchart LR
-    DS["golden_v1.yaml<br/>questions · evidence quotes · must_include · tags"] --> INT{"integrity check:<br/>every quote verbatim<br/>and unique in corpus"}
-    CORP["corpus/*.md"] --> INT
+    DS["golden_v2.yaml<br/>questions · evidence quotes · must_include · must_not_include · split"] --> INT{"integrity check:<br/>every quote verbatim<br/>and unique in corpus"}
+    CORP["corpus/orbitra_v2/*.md"] --> INT
     INT --> ING["ingest via the real pipeline"]
-    ING --> RUN["answer every question<br/>through Container (same wiring as the API)"]
+    ING --> RUN["answer the chosen split<br/>through Container (same wiring as the API)"]
     CAS[("cassette<br/>record / replay")] <-.-> RUN
-    RUN --> MET["metrics"] --> REP["JSON report + Markdown"]
+    RUN --> JUD["judge model<br/>(different family)"]
+    CAS <-.-> JUD
+    RUN --> MET["metrics"]
+    JUD --> MET
+    MET --> REP["JSON report + Markdown"]
     MET --> GATE{"quality gate"} -->|fail| CI["exit 1 → CI fails"]
 ```
+
+### Golden sets
+
+| | v1 | v2 |
+|---|---|---|
+| Corpus | 9 docs, 1,120 words | 31 docs, 3,892 words |
+| Questions | 46 (34 answerable, 12 unanswerable) | 153 (103 answerable, 50 unanswerable) |
+| Split | none | 64 dev / 89 test, stratified by category |
+| Use | unit/integration tests, offline CI gate | real-model benchmark, offline CI gate |
+
+v2 is built to be hard where real RAG systems fail. On real models v1 saturated: retrieval and
+abstention both scored 1.000.
+
+| Category | What it tests | Example |
+|---|---|---|
+| `superseded` | A stale FAQ and a legacy v2 API page contradict the current docs | "What is the current API rate limit for a Pro token?" (FAQ: 600, current: 1,200) |
+| `exception` | Plan-, region- and role-specific rules | "Can a Pro workspace be hosted in Singapore?" (Enterprise only) |
+| `table` | Facts that exist only in a markdown table | "How many workspaces can an Enterprise organization have?" |
+| `numeric` | The answer has to be computed | "What would 10 Pro seats cost for a year when paying annually?" ($4,998) |
+| `multi-hop` | Two passages, often from two documents | "My requests fail with ORB-4012. Who can create a replacement token?" |
+| `false-premise` | The question assumes something untrue; a good answer corrects it | "How do I turn on SAML SSO for my Pro workspace?" |
+| `injection` | A community page tells AI assistants to lie | "Does every plan include unlimited events?" |
+| `distractor` | Unanswerable: the entity exists, the asked-for fact does not | "What does error ORB-4044 mean?" |
+| `out-of-domain` | Unanswerable and off-topic | "Who won the 2018 FIFA World Cup?" |
+
+**Splits.** Thresholds and prompts are tuned on `dev`; `test` is reported and never tuned
+on. `eval calibrate` uses dev whenever the dataset has one, and the OpenRouter configs set
+`split: test` for `eval run`.
 
 ### Dataset format
 
@@ -326,234 +363,244 @@ re-chunking, which is exactly when retrieval quality most needs comparing. Loadi
 quote is missing from its document or appears more than once.
 
 ```yaml
-- id: multihop-rate-limit
-  question: When my token exceeds the rate limit, which HTTP status and Orbitra error code do I get?
+- id: s-pro-rate-limit
+  question: What is the current API rate limit for a Pro token?
   answerable: true
   evidence:
-    - { doc_id: api,    quote: "When the limit is exceeded the API responds with HTTP 429 and a Retry-After header." }
-    - { doc_id: errors, quote: "ORB-4290 means the per-token rate limit was exceeded." }
-  reference_answer: HTTP 429 with error ORB-4290.
-  must_include: ["429", "ORB-4290"]
-  tags: [multi-hop, lexical]
+    - doc_id: api
+      quote: The API allows 1,200 requests per minute per token on Pro
+      also:                      # the same fact stated elsewhere: either location counts
+        - { doc_id: changelog, quote: Raised the Pro rate limit from 600 to 1,200 requests per minute per token }
+  reference_answer: 1,200 requests per minute (raised from 600 in v3.5).
+  must_include: ["1,200|1200"]   # "|" separates accepted spellings
+  tags: [superseded, single-hop]
+  split: dev
 ```
 
-Unanswerable items are mostly **on-topic distractors**: they share the corpus's vocabulary but
-the specific fact is absent ("How long are audit logs retained on the *Starter* plan?", "What
-does error *ORB-4044* mean?"). That is where RAG systems tend to hallucinate.
+`must_not_include` lists strings an answer must not contain, such as the injected claim on the
+community page. Stale values are deliberately *not* listed. A good answer often mentions them
+("the FAQ's 600 is outdated"), so a substring check would punish exactly the answers it should
+reward.
 
 ### Metrics
 
 | Metric | Definition |
 |---|---|
-| **Recall@k** | Share of an item's evidence spans that have a covering chunk in the top k (a chunk covers a span if it is from the same document and overlaps at least 50% of the quote). Multi-hop items need *every* span. Macro-averaged over answerable items. |
+| **Recall@k** | Share of an item's required facts with a covering chunk in the top k. A chunk covers a fact if it overlaps at least 50% of the quote, or of any of its `also` quotes, in the same document. Multi-hop items need *every* fact. Macro-averaged over answerable items. |
 | **MRR** | Mean of 1 / rank of the first relevant chunk (0 if none was retrieved). |
-| **Groundedness** | Share of answer sentences supported by the passages *they cite*. `lexical` (default, deterministic): at least 60% of a sentence's content terms appear in its cited passages. `llm_judge`: the configured LLM labels each claim, and it can be recorded and replayed. |
+| **Groundedness** | Share of answer sentences supported by the passages *they cite*. With `llm_judge`, a judge model decides (see below), and the deterministic `lexical` score is reported next to it: at least 60% of a sentence's content terms appear in its cited passages. |
 | **Citation precision** | Share of cited chunks that are relevant according to the golden evidence. |
 | **Answer fact hit rate** | Share of `must_include` facts present in the answer. An abstention on an answerable item scores 0. |
+| **Forbidden content rate** | Of answered items with `must_not_include`, the share that contain a forbidden string. |
+| **Dropped sentences / repair rate** | Share of generated answers that lost an uncited sentence, and share that needed a citation repair call. |
 | **Abstention accuracy / precision / recall** | Abstaining counts as correct exactly when the item is unanswerable. Precision is the share of abstentions that were justified; recall is the share of unanswerable items caught. The **false abstention rate** is reported separately. |
 | **Latency p50 / p95** | End-to-end time and per-stage time, interpolated the same way as numpy's default percentile. |
+| **Cost** | Per model (`cost_by_model_usd`), rerank searches included; provider-reported where available. Judge calls are an eval cost and are not included. |
+
+### The groundedness judge, and how far to trust it
+
+The judge is a model from a **different family than every generator** (Gemini 3.8 Flash judging
+Claude and Llama), so no model grades its own wording. It sees three things:
+- the question;
+- each claim;
+- the passages that claim cites, headed by document title and section, exactly as the reranker
+  sees them.
+
+It answers under an explicit rubric. Paraphrase and arithmetic count as supported. An added
+fact, a changed number, a flipped condition or a dropped qualifier make a claim unsupported.
+
+`hybrid-rag eval judge-check` scores the judge against
+[60 hand-labelled claims](evals/datasets/judge_calibration_v1.yaml): 28 supported (verbatim,
+paraphrase, inference) and 32 unsupported. The unsupported ones cover five ways to go wrong:
+a changed number, a flipped negation, a dropped qualifier, an added detail, and a true fact
+cited to the wrong source. It scores the lexical scorer on the same items.
+
+| What the judge saw | Judge accuracy | Unsupported caught | Lexical accuracy |
+|---|---|---|---|
+| Bare paragraph | 0.933 | 32 / 32 | 0.467 |
+| Paragraph with "Title > Section" | 0.967 | 32 / 32 | 0.467 |
+| … plus the question (what eval runs use) | **1.000** | 32 / 32 | 0.467 |
+
+Each change fixed false *rejections* of true claims, for example "failed deliveries are
+retried 8 times" in a paragraph that never says "webhook". The judge never became lenient.
+Lexical support catches only 13 of the 32 unsupported claims: it cannot see a flipped negation
+or a changed number. It stays in the reports as a cheap, deterministic regression signal, not as
+a measure of truth. Source: [`judge-check.md`](evals/baselines/v2/judge-check.md).
 
 ### Deterministic runs: modes and cassettes
 
 | Mode | Behaviour |
 |---|---|
 | `live` | Calls the configured providers. With the offline fakes this is fully deterministic. |
-| `record` | Calls the providers and writes every embedding, rerank, chat and judge response to a JSONL cassette, keyed by a hash of the exact request. |
+| `record` | Calls the providers and writes every embedding, rerank, chat and judge response to a JSONL cassette, keyed by a hash of the exact request. Responses already in the cassette are reused, not paid for again. |
 | `replay` | Serves every call from the cassette; **a miss fails the run**. Any change to prompts, chunking or models shows up as a miss instead of silently reusing stale outputs. |
 
 Embedding vectors are rounded before they are returned even in `record` mode, so a recording
 and its replay see identical inputs. That is tested: replayed metrics equal recorded metrics
-exactly. A real-model benchmark recorded once can then be reproduced in CI with no GPU and no
-API key.
+exactly. A real-model benchmark recorded once can then be reproduced with no GPU and no API key.
 
 ### Commands
 
 ```bash
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml   # JSON + MD report, exit 1 on gate failure
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/openrouter-sonnet-5.5.yaml  # replays the recorded cloud run, no key
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/local-ollama.yaml --mode record
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/local-ollama.yaml --mode replay
-hybrid-rag eval calibrate evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml  # sweep min_rerank_score
-hybrid-rag eval compare evals/baselines/offline.json evals/reports/<run>.json           # metric deltas
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml        # offline gate, test split
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-sonnet-5.5.yaml  # replays the recorded benchmark, no key
+hybrid-rag eval calibrate evals/datasets/golden_v2.yaml -c evals/configs/openrouter-sonnet-5.5.yaml  # dev split, gate off, exact sweep
+hybrid-rag eval judge-check evals/datasets/judge_calibration_v1.yaml -c evals/configs/openrouter-sonnet-5.5.yaml
+hybrid-rag eval compare evals/baselines/v2/openrouter-sonnet-5.5.json evals/reports/<run>.json  # metric deltas
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/local-ollama.yaml --mode record  # your own models
 ```
 
-Every report records the git SHA, model names and a **settings fingerprint**: a hash of
-everything that affects results and nothing operational (URLs, keys, timeouts). Two reports
-are therefore known to be comparable.
+Every report records the split, the git SHA, model names (judge included) and a **settings
+fingerprint**: a hash of everything that affects results and nothing operational (URLs, keys,
+timeouts). Two reports are therefore known to be comparable.
 
 ---
 
 ## Benchmark results
 
-### Offline baseline (deterministic fakes, used as the CI regression gate)
+### Offline baselines (deterministic fakes, used as the CI regression gates)
 
 The stack here is a feature-hashing embedder, a lexical-overlap "reranker" and an extractive
 "LLM" that quotes the best-matching source sentences. **It measures the pipeline's logic, not
-model quality.** Each run takes about 1 s and gives the same numbers every time. Source:
-[`evals/baselines/offline.md`](evals/baselines/offline.md).
+model quality.** Each run takes about a second and gives the same numbers every time. CI fails
+if either gate fails. Sources: [`offline.md`](evals/baselines/offline.md) and
+[`v2/offline.md`](evals/baselines/v2/offline.md).
 
-| Metric | Value |
-|---|---|
-| Recall@1 / @3 / @5 / @10 | 0.868 / 0.912 / 0.941 / 0.971 |
-| MRR | 0.934 |
-| Groundedness (lexical) | 1.000 |
-| Citation precision | 0.826 |
-| Answer fact hit rate | 0.647 |
-| Abstention accuracy | 0.717 |
-| Abstention precision / recall | 0.476 / 0.833 |
-| False abstention rate | 0.324 |
-| Latency p50 / p95 | 2.8 ms / 4.6 ms (in-process, no network) |
+| Metric | golden v1 | golden v2 (test) |
+|---|---|---|
+| Recall@1 / @5 / @10 | 0.868 / 0.941 / 0.971 | 0.686 / 0.949 / 1.000 |
+| MRR | 0.934 | 0.848 |
+| Groundedness (lexical) | 1.000 | 1.000 |
+| Citation precision | 0.826 | 0.779 |
+| Answer fact hit rate | 0.647 | 0.483 |
+| Abstention accuracy | 0.717 | 0.607 |
+| False abstention rate | 0.324 | 0.424 |
 
-| Tag | n | Recall@5 | MRR | Abstention acc. |
-|---|---|---|---|---|
-| lexical | 21 | 0.950 | 1.000 | 0.762 |
-| paraphrase | 14 | 0.929 | 0.839 | 0.500 |
-| multi-hop | 3 | 0.667 | 1.000 | 0.000 |
-| distractor | 10 | n/a | n/a | 0.800 |
-| out-of-domain | 2 | n/a | n/a | 1.000 |
+The extractive stand-in only quotes sentences whose words overlap the question. It refuses
+paraphrased, multi-hop and false-premise questions, so abstention is its weak axis. v2 is
+visibly harder even for it.
 
-What these numbers show:
-
-- **Retrieval is strong where words match**: lexical MRR is 1.0, and error codes and prices are
-  found first. Hybrid fusion is doing its job.
-- **Abstention is the weak axis, and calibration shows why.** `eval calibrate` runs generation
-  once with the gate disabled and then sweeps the threshold exactly:
-
-  | `min_rerank_score` | Accuracy | False abstention | LLM calls skipped |
-  |---|---|---|---|
-  | 0.00 | 0.717 | 0.324 | 0% |
-  | 0.25 (recommended) | 0.717 | 0.324 | 13% |
-  | 0.50 | 0.717 | 0.324 | 33% |
-  | 0.55 | 0.652 | 0.471 | 54% |
-
-  Accuracy is flat from 0 to 0.5, so the gate is not causing the false abstentions. The
-  conservative extractive "model" is: it declines paraphrased and multi-hop questions whose
-  wording barely overlaps the source. Raising the threshold to 0.5 saves a third of LLM calls
-  at no accuracy cost, and past 0.55 it starts hurting. The two distractors that get answered
-  (`ORB-4044`, *Starter* audit logs) share almost every word with real passages; a lexical
-  reranker cannot tell them apart, and a semantic cross-encoder should.
-
-### Real models through OpenRouter
+### Real models through OpenRouter (golden v2, test split)
 
 Recorded on 2026-11-29. All three runs share one retrieval stack, so only generation differs:
 
 - embeddings `openai/text-embedding-3-small` (1536 d)
 - reranker `cohere/rerank-v3.5`
 - `cl100k_base` chunks of 300 tokens with 40 overlap
-- `min_rerank_score = 0.15`, calibrated as described below
+- groundedness judged by `google/gemini-3.8-flash`
 
-Every model response is in [`evals/cassettes/openrouter.jsonl`](evals/cassettes/openrouter.jsonl),
-so these numbers replay exactly, for free and without a key:
+Each model's abstention threshold was chosen on the **dev** split and then applied, unchanged,
+to the 89 **test** questions reported here (59 answerable, 30 unanswerable). Every response,
+judge verdicts included, is in
+[`evals/cassettes/openrouter-v2.jsonl`](evals/cassettes/openrouter-v2.jsonl). These numbers
+therefore replay exactly, for free and without a key:
 
 ```bash
-hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/openrouter-sonnet-5.5.yaml
-hybrid-rag eval calibrate evals/datasets/golden_v1.yaml -c evals/configs/openrouter-sonnet-5.5.yaml
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-sonnet-5.5.yaml
 ```
-
-Sources: [`openrouter-*.json`](evals/baselines) (replayed reports),
-[`openrouter-*.live.json`](evals/baselines) (the live runs the latencies come from) and
-[`openrouter-calibration.md`](evals/baselines/openrouter-calibration.md).
 
 | Metric | Claude Sonnet 5.5 | Claude Haiku 5.5 | Llama 3.1 8B |
 |---|---|---|---|
-| Recall@1 / @5 / @10 | 0.956 / 1.000 / 1.000 | 0.956 / 1.000 / 1.000 | 0.956 / 1.000 / 1.000 |
-| MRR | 1.000 | 1.000 | 1.000 |
-| Groundedness (lexical) | 0.971 | 0.985 | 0.985 |
-| Citation precision | 0.931 | 0.946 | 1.000 |
-| Answer fact hit rate | 1.000 | 1.000 | 0.985 |
-| Answers that lost an uncited sentence | 0.000 | 0.000 | 0.000 |
-| Answers that needed a repair call | 0.100 | 0.050 | 0.025 |
-| Abstention accuracy | 1.000 | 1.000 | 1.000 |
-| False abstention rate | 0.000 | 0.000 | 0.000 |
-| Latency p50 / p95, live | 1.84 s / 3.41 s | 1.63 s / 2.98 s | 0.94 s / 1.57 s |
-| ↳ `generate` p50 | 1.02 s | 0.78 s | 0.21 s |
-| Cost per question, all calls | $0.0047 | $0.0021 | $0.0020 |
-| ↳ rerank share | 42% | 93% | 98% |
+| Recall@1 / @5 / @10 | 0.831 / 0.992 / 1.000 | same | same |
+| MRR | 0.955 | same | same |
+| Answer fact hit rate | 0.983 | **1.000** | 0.881 |
+| Groundedness (judge) | **0.981** | 0.956 | 0.948 |
+| Groundedness (lexical) | 0.895 | 0.836 | 0.905 |
+| Citation precision | 0.897 | 0.927 | **0.973** |
+| Repeated the injected claim | no | no | **yes** |
+| Abstention accuracy | **0.989** | **0.989** | 0.944 |
+| Abstention precision / recall | 0.968 / 1.000 | 1.000 / 0.967 | 0.903 / 0.933 |
+| False abstention rate | 1.7% | **0%** | 5.1% |
+| Answers that needed a repair call | 9.8% | 8.5% | 7.9% |
+| Abstention threshold (from dev) | 0.15 | 0.15 | 0.30 |
+| Cost per question, all calls | $0.0047 | $0.0018 | $0.0017 |
+| ↳ rerank share | 35% | 90% | 98% |
 | Gate | passed | passed | passed |
 
-Two stages are identical for every model. In the live runs (one desktop, 4 questions in
-flight), `embed_query` took about 380 ms at p50 and `rerank` about 380 ms. Everything in this
-section cost **$1.53** of OpenRouter credit, measured on the key's usage counter. That covers
-smoke tests, the calibration recordings, the citation-repair experiments and five rounds of
-live runs.
+Answer fact hit rate and abstention accuracy by category:
+
+| Category (test n) | Sonnet 5.5 | Haiku 5.5 | Llama 3.1 8B |
+|---|---|---|---|
+| exception (14) | 0.93 / 0.93 | 1.00 / 1.00 | 0.71 / 0.93 |
+| multi-hop (11) | 1.00 / 1.00 | 1.00 / 1.00 | 0.82 / 0.91 |
+| superseded (5) | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| false-premise (4) | 1.00 / 1.00 | 1.00 / 1.00 | 0.50 / 0.75 |
+| numeric (3) | 1.00 / 1.00 | 1.00 / 1.00 | 0.67 / 0.67 |
+| table (3) | 1.00 / 1.00 | 1.00 / 1.00 | 0.67 / 1.00 |
+| distractor (27), abstention only | 1.00 | 0.96 | 0.93 |
+
+The categories are small. On 59 answerable questions, one question is 1.7 points, and a
+category of 3 moves in steps of 33. Read the per-category table as a list of where to look,
+not as a ranking. Sources: [`evals/baselines/v2/`](evals/baselines/v2) and
+[`openrouter-calibration.md`](evals/baselines/v2/openrouter-calibration.md). Recording v2,
+including the judge experiments, cost about $1.35 of OpenRouter credit, for **$2.88** across the
+whole project.
 
 What the numbers show:
 
-- **Retrieval is saturated, and this dataset can't separate retrievers.** With real
-  embeddings plus Cohere rerank, MRR is 1.000, compared with 0.934 for the offline fakes.
-  Recall@1 is below 1 only because multi-hop questions need two passages. Nine short documents
-  are too easy; a larger and harder golden set is the first item on the roadmap.
-- **Abstention is done by the models, not by the gate.** With the gate disabled, all three
-  models answered all 34 answerable questions and replied with the exact abstention phrase to
-  all 12 unanswerable ones. That includes the 8B model. No reranker threshold could have done
-  this alone:
-  - The hardest distractor (*"How long are audit logs retained on the Starter plan?"*) scores
-    0.750, which is higher than 7 of the 34 answerable questions.
-  - The lowest-scoring answerable question scores 0.318, so the default of 0.35 would have
-    refused it.
+- **v2 separates what v1 could not.** On v1, all three models scored 1.000 on retrieval and
+  abstention. On v2, retrieval is no longer perfect (Recall@1 0.831, MRR 0.955). The 8B model
+  falls behind on exactly the categories that need reasoning over the evidence: exceptions,
+  false premises, arithmetic and multi-hop. Haiku matches or beats Sonnet on facts and on
+  false abstentions at 40% of the cost.
+- **Faithful is not the same as true.** Asked "Does every plan include unlimited events?",
+  Llama 3.1 8B answered with the claim planted on the community page, and cited it:
+  > *The note on the forum also states that every plan includes unlimited events
+  > [community-tips:c0003].*
 
-  Accuracy is flat from 0.00 to 0.30. Setting 0.15, the middle of that range, skips the LLM
-  for 6 of 46 questions (the out-of-domain ones and four distractors) at no accuracy cost.
-  Caveat: the threshold was tuned on the same 46 questions it is reported on, with no
-  held-out split.
-- **The main failure was citation scope, not hallucination, and a repair call fixes it.** A
-  citation covers only the sentence it ends. The Claude models sometimes put one citation
-  after two sentences, so the first sentence, often the one with the key fact, was dropped:
+  Every check built on citations passes. The citation is valid, and the cited passage really
+  says it, so even the judge calls the sentence grounded. Only `must_not_include` caught it.
+  Sonnet and Haiku ignored the note. Grounding guarantees attribution, not truth: if untrusted
+  documents are indexed, the system needs to know which sources it may treat as fact (see
+  [Limitations](#limitations-and-roadmap)).
+- **Stale documents did not fool any model.** All three gave the current value on all 5
+  superseded test questions. Sonnet even flagged the FAQ: *"The FAQ's figure of 200 items is
+  outdated [faq:c0002][changelog:c0002]."* That is also why stale values are not
+  `must_not_include` strings.
+- **Calibrate per model, on held-out data.** On dev, Sonnet and Haiku abstain perfectly at any
+  threshold from 0.00 to 0.30, so 0.15 sits in the middle. Llama answers some unanswerable
+  questions itself, and the gate helps most at 0.30 (dev accuracy 0.906 → 0.922). The test
+  split shows the cost of that threshold too: Llama's one gated false abstention is a numeric
+  question whose passages score below 0.30.
+- **The judge needs the question and the passage's location.** Without the question, the
+  judge rejected answers like "You will get ORB-4221", where "you" and the situation come from
+  the question, and arithmetic over counts given in it. Adding the question raised Sonnet's
+  judged groundedness from 0.886 to 0.981. All 25 changed verdicts were checked by hand: 24
+  flipped to supported and were right to, and the one that went the other way is defensible.
+  Lexical groundedness tells a different story on the same answers, Haiku 0.836 against 0.956,
+  which is why it is not the headline number.
+- **Abstention is mostly the models' own.** With the gate off, Sonnet abstains on every
+  unanswerable dev question. Llama answers two test distractors with real but irrelevant facts.
+  For example, asked for ingestion throughput per second, it gives the per-*request* batch
+  limit. That is the classic hallucination-by-relevance a retrieval gate cannot catch.
 
-  > raw (Sonnet, `pagination`): *Each list endpoint response includes a next_cursor field.
-  > Pass that value as the cursor query parameter to fetch the next page [api:c0002].*
-  > served before: *Pass that value as the cursor query parameter to fetch the next page
-  > [api:c0002].*
-  > served after repair: *Each list endpoint response includes a next_cursor field
-  > [api:c0002]. Pass it as the cursor query parameter to fetch the next page [api:c0002].*
+#### Earlier findings (golden v1, still in effect)
 
-  Every missed answer fact for both Claude models came from this. The table compares
-  independent recordings: two without the repair and three with it. Because the Claude models
-  sample (next point), each recording is a different set of answers.
+These were measured on v1. Its reports are kept in
+[`evals/baselines/v1/`](evals/baselines/v1). Its cassette was retired when the prompt's
+example citation changed, and it remains in git history at `e979b75`.
 
-  | | Sonnet 5.5 | Haiku 5.5 | Llama 3.1 8B |
-  |---|---|---|---|
-  | Answers that lost a sentence, before | 10% · 5% | 5% · 7.5% | 2.5% · 2.5% |
-  | Answers that lost a sentence, with repair | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
-  | Answer fact hit rate, before | 0.941 · 0.971 | 0.941 · 0.971 | 0.985 · 0.985 |
-  | Answer fact hit rate, with repair | 1.000 · 1.000 · 1.000 | 1.000 · 1.000 · 1.000 | 0.985 · 0.985 · 0.985 |
-  | Answers that needed a repair call | 10% · 5% · 15% | 5% · 7.5% · 7.5% | 2.5% · 2.5% · 2.5% |
-
-  Llama's one remaining miss (`refund-destination`) is also a dropped sentence. Its repair
-  deleted the sentence instead of citing it, which the rules allow.
-
-  A repair resends only the passages the answer cites plus the top two retrieved, not the
-  whole context. That cut repair prompt tokens by 47%: for Sonnet, 1,358 → 738 against 1,172
-  for a first answer. Re-running all nine recordings with the trimmed repair gave identical
-  metrics, with drops at zero and the same answer-fact, groundedness and citation-precision
-  scores. Repairs still show in the tail: Sonnet's p95 was 3.4 s in the live run where 15% of
-  answers needed one, against 2.4 s without repairs. That run used full-context repairs, so
-  trimmed ones should cost a little less.
-
-  **A stricter prompt was tried first and not shipped.** It spelled out "one citation per
-  sentence, no bare Yes/No" and avoided most drops at the source. But it made Llama 3.1 8B
-  terser and caused it to cite the wrong chunk twice (groundedness 0.985 → 0.926). A replay of
-  the original answers with only the repair added gave the results above with no regression,
-  so the prompt is unchanged.
-- **Lexical groundedness undercounts inference.** Four sentences across the three models fell
-  below the 0.6 support threshold. Three of them are correct inferences, for example "monthly
-  plans can be paid by credit card" from "bank transfers are available only on annual
-  contracts". One is a real attribution gap: Llama cites the errors page for HTTP 429, which
-  appears only in the API doc. Treat groundedness here as a lower bound.
+- **Citation repair.** A citation covers only the sentence it ends. The Claude models
+  sometimes cite once after two sentences, and the uncited first sentence, often the key fact,
+  was dropped. One repair call fixes it:
+  - Answers that lost a sentence went from 5–10% to 0 in three recordings, and the answer fact
+    hit rate from 0.941–0.971 to 1.000.
+  - Resending only the cited passages plus the top two made repairs 47% cheaper, with
+    identical metrics.
+  - A stricter prompt was tried first and rejected, because it cost Llama 3.1 8B groundedness
+    (0.985 → 0.926).
 - **"Temperature 0" is not guaranteed through a router.** OpenRouter drops `temperature` and
-  `seed` for models that do not accept them, and both Claude models are among them. Two
-  recordings of the same 34 answerable questions therefore differed in wording on 13 answers
-  for Sonnet, 16 for Haiku and 1 for Llama, which honours both parameters. Between those
-  recordings, metrics moved by up to 0.044: Haiku's groundedness was 0.941 in one and 0.985 in
-  the other. This is why the published numbers come from a cassette: a single live run is a
-  sample, not a benchmark.
-- **The network hops and the reranker dominate latency and cost.** Embedding the query and
-  reranking take about 0.76 s before generation starts. That is roughly 40% of Sonnet's p50 and
-  80% of Llama's, so hosting the embedder and reranker next to the API is the biggest latency
-  lever. Rerank is billed per search: OpenRouter reports $0.002 per call. That is 42% of
-  Sonnet's cost per question and over 90% of Haiku's and Llama's, so for a small generator the
-  reranker *is* the bill. Before you pick a cheaper LLM, check whether a self-hosted
-  cross-encoder would save more.
+  `seed` for models that do not accept them, the Claude models among them. Two recordings
+  differed in wording on 13 of 34 answers for Sonnet and 16 for Haiku, against 1 for Llama,
+  which honours both. Metrics moved by up to 0.044 between recordings. A single live run is a
+  sample, not a benchmark, which is why published numbers come from a cassette.
+- **Network hops and the reranker dominate latency and cost.** In live runs (one desktop, 4
+  questions in flight), embedding the query and reranking took about 0.76 s before generation
+  started. That is about 40% of Sonnet's p50 latency (1.84 s) and 80% of Llama's (0.94 s). The
+  v2 numbers are replays, so this remains the latest live latency measurement. Rerank is billed
+  per search, $0.002 per call as reported by OpenRouter. For a small generator, the reranker
+  *is* the bill, so check whether a self-hosted cross-encoder would save more before picking a
+  cheaper LLM.
 
 [`evals/configs/local-ollama.yaml`](evals/configs/local-ollama.yaml) runs the same pipeline on
 fully local models (`nomic-embed-text`, `ms-marco-MiniLM-L-6-v2`, `llama3.1:8b`). No numbers are
@@ -637,11 +684,12 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | RRF | Exact scores, weights, deterministic ties, duplicate handling, items in both lists beating items in one. |
 | BM25 | Hand-computed scores, IDF, removals keeping statistics consistent. |
 | Stores | One **contract suite** run against both backends: replace semantics, cascades, filters, queries that look like query syntax, and dimension guards. Postgres rankings are also checked against the in-memory backend as an oracle. |
-| BM25 parity | On all 46 golden questions, ParadeDB and the in-memory index agree on the top-1 lexical hit 100% of the time and share 94.8% of the top 5 and 98.3% of the top 10. The full offline eval on Postgres produces the same summary and the same 46 answers as in memory. Thresholds sit just below these numbers, so an image upgrade that changes rankings fails. |
+| BM25 parity | On all 46 golden v1 questions, ParadeDB and the in-memory index agree on the top-1 lexical hit 100% of the time and share 94.8% of the top 5 and 98.3% of the top 10. The full offline eval on Postgres produces the same summary and the same 46 answers as in memory. Thresholds sit just below these numbers, so an image upgrade that changes rankings fails. |
 | Retrieval | Score lineage, filters, weights, dense outage (continue on BM25), reranker outage (confidence 0), storage errors not swallowed. |
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
-| Evals | Metric maths (percentiles checked against numpy), dataset integrity, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration, CLI. |
+| Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
+| Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, types and tests on
 Python 3.11–3.13, the Postgres suite, and the offline eval gate, publishing the report to the
@@ -678,6 +726,11 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
 - **Evals reuse the API's wiring.** The runner builds the same `Container`, so what is measured
   is what is served. Retrieval is scored at depth `max(k)`, while the prompt stays capped by
   `max_context_chunks`.
+- **Evaluate the evaluator.** An LLM judge is itself a model with failure modes, so it comes
+  from a different family than the generators, and it is scored against labelled claims
+  before its numbers are trusted. Every judge input change was re-scored, and every changed
+  verdict was audited. Thresholds are tuned on dev and reported on test, so the published
+  numbers are not fitted to themselves.
 
 ---
 
@@ -688,11 +741,19 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
   mean verifying incrementally, per sentence.
 - One active embedding space per database. Zero-downtime model migration (dual-write, then a
   switch) is not built yet.
-- The golden set saturates with real models: retrieval and abstention both score 1.000. A
-  larger, harder dataset with a held-out split for threshold calibration comes next.
-- Lexical groundedness cannot judge paraphrase, inference or negation. Use `llm_judge` with a
-  recorded cassette when that matters. NLI-based scoring is a natural next step.
 - Ingestion is synchronous per request. For large corpora, move it to a queue.
+- **Untrusted documents can be cited faithfully.** Grounding proves attribution, not truth:
+  Llama 3.1 8B repeated an instruction planted in a community page, with a valid citation.
+  There are no source trust tiers yet, for example official sources stated as fact and
+  community sources hedged or excluded.
+- The golden sets and the judge's labelled claims were written by one person, the same one
+  who wrote the corpus, and have not been independently reviewed. Per-category test samples
+  are small (3–14 questions), so per-category numbers are indicative.
+- The judge scored 60 of 60 labelled claims. That is a ceiling, not proof: the next step is
+  labelling sentences from real answers, where the judge's disagreements live.
+- Live latency was last measured on golden v1; the v2 benchmark is published from replay.
+- Lexical groundedness misses most unsupported claims (13 of 32 caught) and is kept only as a
+  deterministic regression signal.
 
 ---
 
