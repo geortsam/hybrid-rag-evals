@@ -1,0 +1,147 @@
+"""Typed runtime configuration. Every knob is an env var: ``HRAG_<SECTION>__<FIELD>``."""
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from hybrid_rag.domain.models import ChunkingConfig
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class DatabaseSettings(_Section):
+    url: str = "postgresql://rag:rag@localhost:5432/rag"
+    pool_min_size: int = 1
+    pool_max_size: int = 10
+
+
+class StoreSettings(_Section):
+    backend: Literal["memory", "postgres"] = "memory"
+
+
+class EmbeddingSettings(_Section):
+    kind: Literal["openai_compatible", "fake"] = "openai_compatible"
+    base_url: str | None = None  # None -> api.openai.com
+    model: str = "nomic-embed-text"
+    dimensions: Annotated[int, Field(ge=8, le=8192)] = 768
+    api_key: SecretStr | None = None
+    batch_size: Annotated[int, Field(ge=1, le=2048)] = 64
+    timeout_s: float = 30.0
+    max_retries: Annotated[int, Field(ge=0, le=10)] = 3
+    # Asymmetric models want task prefixes, e.g. nomic: "search_query: " / "search_document: ".
+    query_prefix: str = ""
+    document_prefix: str = ""
+
+
+class LLMSettings(_Section):
+    kind: Literal["openai_compatible", "anthropic", "fake"] = "openai_compatible"
+    base_url: str | None = None
+    model: str = "llama3.1:8b"
+    api_key: SecretStr | None = None
+    temperature: Annotated[float, Field(ge=0.0, le=2.0)] = Field(
+        default=0.0, description="OpenAI-compatible only; the Anthropic API no longer takes it."
+    )
+    seed: int | None = Field(
+        default=7, description="Best-effort determinism where the server honours it."
+    )
+    max_output_tokens: Annotated[int, Field(ge=1)] = 800
+    max_tokens_param: Literal["max_tokens", "max_completion_tokens"] = Field(
+        default="max_tokens",
+        description="Ollama/vLLM use max_tokens; OpenAI reasoning models require "
+        "max_completion_tokens.",
+    )
+    timeout_s: float = 60.0
+    max_retries: Annotated[int, Field(ge=0, le=10)] = 3
+
+
+class GenerationSettings(_Section):
+    max_context_tokens: Annotated[int, Field(ge=64)] = Field(
+        default=3000, description="Budget for retrieved passages in the prompt."
+    )
+    max_context_chunks: Annotated[int, Field(ge=1, le=50)] = Field(
+        default=8, description="Cap on passages in the prompt, independent of retrieval top_n."
+    )
+    context_min_score: Annotated[float, Field(ge=0.0, le=1.0)] = Field(
+        default=0.0, description="Drop reranked passages below this score from the prompt."
+    )
+    uncited_sentence_policy: Literal["drop", "reject"] = Field(
+        default="drop",
+        description="drop: remove uncited sentences and invalid citations, keep the rest. "
+        "reject: any uncited claim or invalid citation turns the answer into an abstention.",
+    )
+    max_concurrency: Annotated[int, Field(ge=1, le=1024)] = Field(
+        default=8, description="Concurrent LLM calls per process (protects local GPU servers)."
+    )
+
+
+class RerankerSettings(_Section):
+    kind: Literal["cross_encoder_local", "http", "none", "fake"] = "cross_encoder_local"
+    model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    base_url: str | None = None  # for kind="http"
+    api_style: Literal["tei", "cohere"] = Field(
+        default="tei",
+        description="tei: POST /rerank {query, texts}. cohere: POST /v1/rerank {query, documents} "
+        "(vLLM, Jina, Cohere).",
+    )
+    api_key: SecretStr | None = None
+    batch_size: Annotated[int, Field(ge=1)] = 32
+    timeout_s: float = 30.0
+    max_retries: Annotated[int, Field(ge=0, le=10)] = 2
+    device: str | None = None  # cross_encoder_local: "cpu", "cuda", "mps"; None = auto
+
+
+class RetrievalSettings(_Section):
+    dense_k: Annotated[int, Field(ge=1, le=500)] = 50
+    lexical_k: Annotated[int, Field(ge=1, le=500)] = 50
+    rrf_k: Annotated[int, Field(ge=1)] = Field(
+        default=60, description="RRF constant: score = sum(1 / (rrf_k + rank))."
+    )
+    rerank_candidates: Annotated[int, Field(ge=1, le=200)] = Field(
+        default=30, description="How many fused candidates the cross-encoder sees."
+    )
+    rerank_top_n: Annotated[int, Field(ge=1, le=50)] = 8
+    dense_weight: Annotated[float, Field(gt=0.0)] = 1.0
+    lexical_weight: Annotated[float, Field(gt=0.0)] = 1.0
+
+
+class AbstentionSettings(_Section):
+    min_rerank_score: Annotated[float, Field(ge=0.0, le=1.0)] = 0.35
+    min_supporting_chunks: Annotated[int, Field(ge=1)] = Field(
+        default=1, description="Candidates that must clear min_rerank_score to attempt an answer."
+    )
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="HRAG_",
+        env_nested_delimiter="__",
+        env_file=".env",
+        env_ignore_empty=True,
+        extra="ignore",
+        frozen=True,
+    )
+
+    env: Literal["dev", "test", "prod"] = "dev"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_json: bool = True
+    log_query_text: bool = Field(
+        default=False,
+        description="Log raw questions. Off by default: queries often contain personal data; "
+        "a length and sha256 prefix are logged instead.",
+    )
+    pricing_file: Path = Path("config/pricing.yaml")
+    migrations_dir: Path = Path("migrations")
+
+    database: DatabaseSettings = DatabaseSettings()
+    store: StoreSettings = StoreSettings()
+    embedding: EmbeddingSettings = EmbeddingSettings()
+    llm: LLMSettings = LLMSettings()
+    reranker: RerankerSettings = RerankerSettings()
+    retrieval: RetrievalSettings = RetrievalSettings()
+    abstention: AbstentionSettings = AbstentionSettings()
+    generation: GenerationSettings = GenerationSettings()
+    chunking: ChunkingConfig = ChunkingConfig()

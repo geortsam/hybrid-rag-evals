@@ -1,0 +1,36 @@
+# Real local models via Ollama (OpenAI-compatible /v1). Prerequisites:
+#   ollama pull nomic-embed-text && ollama pull llama3.1:8b
+#   pip install -e ".[rerank-local]"
+#
+# First run with --mode record to capture every model response into the cassette; commit
+# the cassette, and any later run with --mode replay reproduces the numbers offline.
+
+settings:
+  store: { backend: memory }
+  embedding:
+    kind: openai_compatible
+    base_url: http://localhost:11434/v1
+    model: nomic-embed-text
+    dimensions: 768
+    query_prefix: "search_query: "
+    document_prefix: "search_document: "
+  reranker: { kind: cross_encoder_local, model: cross-encoder/ms-marco-MiniLM-L-6-v2 }
+  llm:
+    kind: openai_compatible
+    base_url: http://localhost:11434/v1
+    model: llama3.1:8b
+    temperature: 0.0
+    seed: 7
+  chunking: { tokenizer: cl100k_base, max_tokens: 300, overlap_tokens: 40 }
+
+eval:
+  mode: record
+  cassette_path: evals/cassettes/ollama-llama3.1-8b.jsonl
+  groundedness: lexical
+  concurrency: 2
+
+gate:
+  min_recall_at_5: 0.85
+  min_mrr: 0.70
+  min_groundedness: 0.85
+  min_abstention_accuracy: 0.85

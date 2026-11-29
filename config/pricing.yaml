@@ -1,0 +1,20 @@
+# USD per 1M tokens, keyed by the exact model name sent to the provider.
+# Models missing here are reported as `priced: false` (never silently $0).
+# Prices change often and differ per contract: re-check them before relying on cost numbers.
+models:
+  # Local models: no per-token cost (hardware cost is out of scope here).
+  llama3.1:8b: { input_per_mtok: 0.0, output_per_mtok: 0.0 }
+  nomic-embed-text: { input_per_mtok: 0.0, output_per_mtok: 0.0 }
+
+  # Offline fakes used by tests and demos.
+  fake-hashing: { input_per_mtok: 0.0, output_per_mtok: 0.0 }
+  fake-extractive: { input_per_mtok: 0.0, output_per_mtok: 0.0 }
+
+  # OpenRouter list prices, read from https://openrouter.ai/api/v1/models and
+  # /api/v1/embeddings/models on 2026-11-29. Haiku's price applies below 100k prompt tokens.
+  openai/text-embedding-3-small: { input_per_mtok: 0.02, output_per_mtok: 0.0 }
+  anthropic/claude-sonnet-5.5: { input_per_mtok: 2.0, output_per_mtok: 10.0 }
+  anthropic/claude-haiku-5.5: { input_per_mtok: 0.10, output_per_mtok: 0.50 }
+  meta-llama/llama-3.1-8b-instruct: { input_per_mtok: 0.05, output_per_mtok: 0.08 }
+  # cohere/rerank-v3.5 is billed per search, not per token, so token pricing cannot cover it.
+  # The reranker reports no token usage; its spend is measured from the OpenRouter key instead.

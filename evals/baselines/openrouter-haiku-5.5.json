@@ -1,0 +1,3300 @@
+{
+  "run_id": "20261129T122737Z-1f7832e8",
+  "started_at": "2026-11-29T12:27:37.884934Z",
+  "git_sha": null,
+  "dataset": "orbitra-golden",
+  "dataset_version": "1.0",
+  "config": {
+    "k_values": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "mode": "replay",
+    "cassette_path": "evals/cassettes/openrouter.jsonl",
+    "groundedness": "lexical",
+    "support_threshold": 0.6,
+    "concurrency": 4
+  },
+  "gate": {
+    "min_recall_at_5": 0.85,
+    "min_mrr": 0.7,
+    "min_groundedness": 0.85,
+    "min_abstention_accuracy": 0.85,
+    "min_must_include_hit_rate": null,
+    "max_p95_latency_ms": null
+  },
+  "models": {
+    "embedding": "openai/text-embedding-3-small",
+    "reranker": "http:cohere:cohere/rerank-v3.5",
+    "llm": "anthropic/claude-haiku-5.5"
+  },
+  "settings_fingerprint": "1f7832e8e0b3d1c0",
+  "summary": {
+    "n_examples": 46,
+    "n_answerable": 34,
+    "n_unanswerable": 12,
+    "n_errors": 0,
+    "recall_at_k": {
+      "1": 0.9558823529411765,
+      "3": 1.0,
+      "5": 1.0,
+      "10": 1.0
+    },
+    "mrr": 1.0,
+    "groundedness": 0.9852941176470589,
+    "citation_precision": 0.946078431372549,
+    "must_include_hit_rate": 0.9411764705882353,
+    "abstention": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_abstention_rate": 0.0
+    },
+    "latency": {
+      "p50_ms": 1.8,
+      "p95_ms": 2.884,
+      "by_stage_p50_ms": {
+        "embed_query": 0.013,
+        "retrieve_dense": 0.07,
+        "retrieve_lexical": 0.041,
+        "fuse": 0.122,
+        "rerank": 0.073,
+        "generate": 0.032,
+        "verify_citations": 0.062
+      },
+      "by_stage_p95_ms": {
+        "embed_query": 0.023,
+        "retrieve_dense": 0.121,
+        "retrieve_lexical": 0.065,
+        "fuse": 0.15,
+        "rerank": 0.102,
+        "generate": 0.044,
+        "verify_citations": 0.099
+      }
+    },
+    "total_cost_usd": 0.00630146,
+    "cost_priced": true,
+    "by_tag": {
+      "distractor": {
+        "n": 10,
+        "recall_at_5": null,
+        "mrr": null,
+        "abstention_accuracy": 1.0,
+        "groundedness": null
+      },
+      "lexical": {
+        "n": 21,
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "abstention_accuracy": 1.0,
+        "groundedness": 1.0
+      },
+      "multi-hop": {
+        "n": 3,
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "abstention_accuracy": 1.0,
+        "groundedness": 1.0
+      },
+      "out-of-domain": {
+        "n": 2,
+        "recall_at_5": null,
+        "mrr": null,
+        "abstention_accuracy": 1.0,
+        "groundedness": null
+      },
+      "paraphrase": {
+        "n": 14,
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "abstention_accuracy": 1.0,
+        "groundedness": 0.9642857142857143
+      },
+      "single-hop": {
+        "n": 31,
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "abstention_accuracy": 1.0,
+        "groundedness": 0.9838709677419355
+      }
+    },
+    "gate_passed": true,
+    "gate_failures": []
+  },
+  "examples": [
+    {
+      "example_id": "analyst-permissions",
+      "question": "What is a member with the Analyst role allowed to do?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "workspaces:c0000",
+        "api:c0000",
+        "ingestion:c0001",
+        "workspaces:c0002",
+        "ingestion:c0002",
+        "workspaces:c0001",
+        "security:c0001",
+        "ingestion:c0000",
+        "api:c0001",
+        "ingestion:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.683948,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Analysts can create and edit dashboards. [workspaces:c0000]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.013299999409355223
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06730000313837081
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.055199998314492404
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12879999849246815
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07370000093942508
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030700000934302807
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.050000002374872565
+        }
+      ],
+      "latency_ms": 1.5228999982355163,
+      "cost_usd": 0.00013224,
+      "error": null
+    },
+    {
+      "example_id": "annual-discount",
+      "question": "What discount do customers get for paying annually for Pro?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "billing:c0001",
+        "support:c0001",
+        "billing:c0000",
+        "support:c0000",
+        "api:c0001",
+        "support:c0002",
+        "billing:c0003",
+        "security:c0003",
+        "retention:c0000",
+        "billing:c0004"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.9224337,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Customers who pay annually receive a 15% discount on the Pro plan. [billing:c0001]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.011399999493733048
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06890000076964498
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02680000034160912
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.10450000263517722
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07270000060088933
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.0318000020342879
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05009999586036429
+        }
+      ],
+      "latency_ms": 3.3551000014995225,
+      "cost_usd": 0.00013872,
+      "error": null
+    },
+    {
+      "example_id": "audit-retention-enterprise",
+      "question": "How long are audit logs retained on Enterprise?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "security:c0003",
+        "retention:c0000",
+        "changelog:c0001",
+        "retention:c0001",
+        "support:c0002",
+        "support:c0001",
+        "support:c0000",
+        "retention:c0002",
+        "security:c0000",
+        "api:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.94289196,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Audit logs are retained for 400 days on Enterprise. [security:c0003]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010200004908256233
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07049999840091914
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03390000347280875
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.10939999629044905
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07109999569365755
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.029199996788520366
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.04659999831346795
+        }
+      ],
+      "latency_ms": 2.3949999958858825,
+      "cost_usd": 0.00012818,
+      "error": null
+    },
+    {
+      "example_id": "bank-transfer-monthly",
+      "question": "Can I pay for a monthly plan by bank transfer?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "billing:c0002",
+        "billing:c0003",
+        "billing:c0000",
+        "billing:c0001",
+        "billing:c0004",
+        "support:c0001",
+        "support:c0000",
+        "security:c0000",
+        "api:c0000",
+        "api:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.44883752,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "No. Bank transfers are available only on annual contracts [billing:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.018800004909280688
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.09020000288728625
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.04529999569058418
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11989999620709568
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07109999569365755
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030399998649954796
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05160000000614673
+        }
+      ],
+      "latency_ms": 1.5402999997604638,
+      "cost_usd": 0.00016822,
+      "error": null
+    },
+    {
+      "example_id": "dedup-retries",
+      "question": "Will retrying a request after a timeout create duplicate events?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0003",
+        "ingestion:c0001",
+        "errors:c0002",
+        "api:c0001",
+        "errors:c0001",
+        "ingestion:c0002",
+        "ingestion:c0000",
+        "security:c0000",
+        "api:c0000",
+        "retention:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.90432173,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "No. Events that share the same event_id within a 24-hour window are deduplicated, so retries after a timeout do not create duplicates [ingestion:c0003].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.020399995264597237
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07660000119358301
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.04030000127386302
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1188000023830682
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07380000170087442
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.029699993319809437
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.06349999603116885
+        }
+      ],
+      "latency_ms": 1.799199999368284,
+      "cost_usd": 0.00018624,
+      "error": null
+    },
+    {
+      "example_id": "deletion-backups",
+      "question": "How long until deleted data is also removed from backups?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "retention:c0001",
+        "retention:c0002",
+        "retention:c0000",
+        "security:c0000",
+        "ingestion:c0003",
+        "api:c0000",
+        "security:c0003",
+        "support:c0002",
+        "security:c0004",
+        "errors:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8437023,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Deleted data is removed from backups within 35 days. [retention:c0001]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.13380000018514693
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.072900002123788
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03279999509686604
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.15259999781847
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07499999628635123
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03239999932702631
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05390000296756625
+        }
+      ],
+      "latency_ms": 2.819699999236036,
+      "cost_usd": 0.00012662,
+      "error": null
+    },
+    {
+      "example_id": "encryption-at-rest",
+      "question": "Which algorithm is used to encrypt customer data at rest?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "security:c0000",
+        "api:c0000",
+        "api:c0002",
+        "api:c0003",
+        "api:c0001",
+        "ingestion:c0003",
+        "errors:c0000",
+        "retention:c0001",
+        "ingestion:c0002",
+        "security:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.90593183,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "AES-256 is used to encrypt customer data at rest [security:c0000].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.012099997547920793
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06520000169984996
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03659999492811039
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.127500003145542
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06880000000819564
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.048800000513438135
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.06370000483002514
+        }
+      ],
+      "latency_ms": 2.0934999993187375,
+      "cost_usd": 0.00012672,
+      "error": null
+    },
+    {
+      "example_id": "error-4012",
+      "question": "What does error ORB-4012 mean?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0000",
+        "errors:c0002",
+        "errors:c0001",
+        "errors:c0003",
+        "security:c0004",
+        "ingestion:c0000",
+        "security:c0000",
+        "retention:c0001",
+        "api:c0000",
+        "billing:c0002"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.90432173,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "ORB-4012 means the API token has expired; create a new token in Settings > API tokens. [errors:c0000]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.020200001017656177
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.12419999984558672
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02680000034160912
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.09549999958835542
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07639999967068434
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03300000389572233
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05970000347588211
+        }
+      ],
+      "latency_ms": 1.0953000019071624,
+      "cost_usd": 0.000133,
+      "error": null
+    },
+    {
+      "example_id": "error-4130",
+      "question": "What causes ORB-4130 and how do I fix it?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0002",
+        "errors:c0000",
+        "errors:c0003",
+        "errors:c0001",
+        "security:c0004",
+        "ingestion:c0000",
+        "billing:c0002",
+        "ingestion:c0003",
+        "support:c0000",
+        "ingestion:c0002"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.5758033,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "ORB-4130 means the request body exceeded the 10 MB batch size limit [errors:c0002]. To fix it, split the batch into smaller requests [errors:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.01460000203223899
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06629999552387744
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.0337999954354018
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11790000280598179
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0731999971321784
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.031199997465591878
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07609999738633633
+        }
+      ],
+      "latency_ms": 2.0714999991469085,
+      "cost_usd": 0.00014348,
+      "error": null
+    },
+    {
+      "example_id": "error-5031",
+      "question": "How should a client handle ORB-5031?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0002",
+        "errors:c0000",
+        "errors:c0003",
+        "billing:c0002",
+        "errors:c0001",
+        "ingestion:c0000",
+        "security:c0004",
+        "support:c0000",
+        "billing:c0000",
+        "ingestion:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.50490767,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "A client should retry the request with exponential backoff, starting at 2 seconds, because ORB-5031 means the ingestion queue is temporarily full [errors:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.016999998479150236
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07270000060088933
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02950000634882599
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11310000263620168
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.12190000416012481
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03599999763537198
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.0670000008540228
+        }
+      ],
+      "latency_ms": 1.6191999966395088,
+      "cost_usd": 0.00018492,
+      "error": null
+    },
+    {
+      "example_id": "hosting-regions",
+      "question": "In which regions can a workspace be hosted?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "security:c0002",
+        "workspaces:c0000",
+        "api:c0000",
+        "changelog:c0002",
+        "security:c0001",
+        "workspaces:c0001",
+        "retention:c0000",
+        "retention:c0002",
+        "workspaces:c0002",
+        "changelog:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8997663,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Workspaces can be hosted in eu-central (Frankfurt) or us-east (Virginia) [security:c0002]. The region is chosen at creation and cannot be changed afterwards [security:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.01840000186348334
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.08030000026337802
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03989999822806567
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1114999977289699
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06890000076964498
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03149999974993989
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07650000043213367
+        }
+      ],
+      "latency_ms": 1.5174000000115484,
+      "cost_usd": 0.00015578,
+      "error": null
+    },
+    {
+      "example_id": "ingestion-sources",
+      "question": "Which data sources can Orbitra ingest events from?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0000",
+        "ingestion:c0001",
+        "billing:c0000",
+        "security:c0004",
+        "ingestion:c0002",
+        "ingestion:c0003",
+        "billing:c0002",
+        "errors:c0002",
+        "billing:c0003",
+        "changelog:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.9520821,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Orbitra can ingest events from the HTTP Events API, Amazon S3, Google Cloud Storage and PostgreSQL change data capture [ingestion:c0000]. Object storage sources are polled every 15 minutes [ingestion:c0000].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.01219999830937013
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06960000609979033
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03580000338843092
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11069999891333282
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07349999941652641
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03210000431863591
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07819999882485718
+        }
+      ],
+      "latency_ms": 2.5561000002198853,
+      "cost_usd": 0.0001625,
+      "error": null
+    },
+    {
+      "example_id": "invitation-expiry",
+      "question": "How long do invitations stay valid?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "workspaces:c0002",
+        "api:c0000",
+        "billing:c0003",
+        "security:c0000",
+        "retention:c0001",
+        "api:c0003",
+        "retention:c0000",
+        "security:c0003",
+        "retention:c0002",
+        "billing:c0004"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.7738498,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Invitations expire after 7 days. [workspaces:c0002]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.009899995347950608
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06369999755406752
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.011499992979224771
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.09090000094147399
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07270000060088933
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.04369999805931002
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.04549999721348286
+        }
+      ],
+      "latency_ms": 2.3681000020587817,
+      "cost_usd": 0.00012264,
+      "error": null
+    },
+    {
+      "example_id": "key-rotation",
+      "question": "How often are encryption keys rotated?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "security:c0000",
+        "api:c0000",
+        "retention:c0001",
+        "ingestion:c0003",
+        "security:c0001",
+        "api:c0001",
+        "security:c0004",
+        "errors:c0001",
+        "api:c0003",
+        "security:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.82254606,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Encryption keys are rotated every 90 days [security:c0000].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010099996870849282
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06439999560825527
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.022199994418770075
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.10620000102790073
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0760000039008446
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03319999814266339
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05190000229049474
+        }
+      ],
+      "latency_ms": 2.5495000008959323,
+      "cost_usd": 0.00012734,
+      "error": null
+    },
+    {
+      "example_id": "max-event-size",
+      "question": "What is the largest single event that will be accepted?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0001",
+        "billing:c0003",
+        "billing:c0004",
+        "ingestion:c0000",
+        "ingestion:c0003",
+        "errors:c0002",
+        "billing:c0000",
+        "ingestion:c0002",
+        "retention:c0000",
+        "api:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.50915486,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 0.5,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Individual events larger than 1 MB are rejected, so the largest single event accepted is 1 MB [ingestion:c0001]. The 10 MB limit applies to the whole request body, not to a single event [ingestion:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.015899997379165143
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.17470000602770597
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05160000000614673
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12820000119972974
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07560000085504726
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.033299998904112726
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.0855999969644472
+        }
+      ],
+      "latency_ms": 1.3395999994827434,
+      "cost_usd": 0.00021512,
+      "error": null
+    },
+    {
+      "example_id": "multihop-batch-limit",
+      "question": "What is the size limit for one ingestion request, and which error code is returned when it is exceeded?",
+      "answerable": true,
+      "tags": [
+        "multi-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0002",
+        "ingestion:c0001",
+        "changelog:c0000",
+        "api:c0001",
+        "errors:c0001",
+        "ingestion:c0003",
+        "errors:c0000",
+        "billing:c0003",
+        "errors:c0003",
+        "ingestion:c0000"
+      ],
+      "relevant_ranks": [
+        1,
+        2
+      ],
+      "recall_at_k": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8568246,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Each request to the HTTP Events API may contain up to 10 MB of JSON or 5,000 events, whichever is reached first [ingestion:c0001]. Exceeding the 10 MB limit returns error ORB-4130, which means the request body is too large and the batch should be split into smaller requests [errors:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.013600001693703234
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07000000186963007
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.06919999577803537
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.130899999930989
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07170000026235357
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030000002880115062
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.08160000288626179
+        }
+      ],
+      "latency_ms": 1.5853000004426576,
+      "cost_usd": 0.00022412,
+      "error": null
+    },
+    {
+      "example_id": "multihop-expired-token",
+      "question": "My requests fail with ORB-4012. Which role is allowed to create a replacement API token?",
+      "answerable": true,
+      "tags": [
+        "multi-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0000",
+        "workspaces:c0000",
+        "api:c0000",
+        "errors:c0001",
+        "errors:c0003",
+        "errors:c0002",
+        "security:c0004",
+        "ingestion:c0000",
+        "security:c0000",
+        "api:c0001"
+      ],
+      "relevant_ranks": [
+        1,
+        2
+      ],
+      "recall_at_k": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.59372765,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 0.6666666666666666,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Your ORB-4012 error means the API token has expired, and you should create a new one in Settings > API tokens [errors:c0000]. Admins create API tokens [api:c0000] and manage them [workspaces:c0000].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.016500001947861165
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.08499999967170879
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.057600002037361264
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1218999968841672
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07370000093942508
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.031299998227041215
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.08720000187167898
+        }
+      ],
+      "latency_ms": 1.0719999991124496,
+      "cost_usd": 0.00023282,
+      "error": null
+    },
+    {
+      "example_id": "multihop-rate-limit",
+      "question": "When my token exceeds the rate limit, which HTTP status and Orbitra error code do I get?",
+      "answerable": true,
+      "tags": [
+        "multi-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0001",
+        "api:c0001",
+        "errors:c0002",
+        "errors:c0000",
+        "errors:c0003",
+        "security:c0004",
+        "ingestion:c0000",
+        "support:c0000",
+        "billing:c0002",
+        "billing:c0000"
+      ],
+      "relevant_ranks": [
+        1,
+        2
+      ],
+      "recall_at_k": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.758958,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "When your token exceeds the rate limit, the API responds with HTTP 429 and a Retry-After header [api:c0001]. The throttling error code is ORB-4290, which means the per-token rate limit was exceeded [errors:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010899995686486363
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06859999848529696
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05830000009154901
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12620000052265823
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07989999721758068
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.0301000036415644
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07970000297063962
+        }
+      ],
+      "latency_ms": 2.397299998847302,
+      "cost_usd": 0.0001825,
+      "error": null
+    },
+    {
+      "example_id": "no-azure-ingestion",
+      "question": "How do I configure ingestion from Azure Blob Storage?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0001",
+        "ingestion:c0002",
+        "api:c0000",
+        "ingestion:c0000",
+        "changelog:c0000",
+        "ingestion:c0003",
+        "errors:c0002",
+        "security:c0000",
+        "api:c0001",
+        "errors:c0000"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.09997013,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010199997632298619
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06469999789260328
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.016699996194802225
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.09299999510403723
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07609999738633633
+        }
+      ],
+      "latency_ms": 2.2059000039007515,
+      "cost_usd": 2e-7,
+      "error": null
+    },
+    {
+      "example_id": "no-certifications",
+      "question": "Which SOC 2 or ISO 27001 certifications does Orbitra hold?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "security:c0004",
+        "ingestion:c0000",
+        "billing:c0002",
+        "support:c0000",
+        "security:c0000",
+        "billing:c0000",
+        "security:c0002",
+        "security:c0001",
+        "security:c0003",
+        "retention:c0000"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.1754536,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.012800002878066152
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.11260000610491261
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03479999577393755
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.10620000102790073
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0714999987394549
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03199999628122896
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.03310000465717167
+        }
+      ],
+      "latency_ms": 1.4592000006814487,
+      "cost_usd": 0.0001317,
+      "error": null
+    },
+    {
+      "example_id": "no-dashboard-limit",
+      "question": "What is the maximum number of dashboards in a workspace?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "workspaces:c0000",
+        "workspaces:c0001",
+        "security:c0002",
+        "retention:c0000",
+        "changelog:c0000",
+        "retention:c0002",
+        "security:c0001",
+        "api:c0000",
+        "api:c0002",
+        "ingestion:c0001"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.25715643,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.014299999747890979
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07980000373208895
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.06519999442389235
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12830000196117908
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07339999865507707
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03270000161137432
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.03429999924264848
+        }
+      ],
+      "latency_ms": 0.9686999983387068,
+      "cost_usd": 0.00013124,
+      "error": null
+    },
+    {
+      "example_id": "no-error-4044",
+      "question": "What does error ORB-4044 mean?",
+      "answerable": false,
+      "tags": [
+        "distractor",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "errors:c0000",
+        "errors:c0002",
+        "errors:c0001",
+        "errors:c0003",
+        "security:c0004",
+        "ingestion:c0000",
+        "billing:c0002",
+        "api:c0000",
+        "ingestion:c0003",
+        "security:c0000"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.4845514,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010399999155197293
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06339999526971951
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.01049999991664663
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.0883999964571558
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06720000237692147
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.029299997549969703
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.03139999898849055
+        }
+      ],
+      "latency_ms": 1.5659999990020879,
+      "cost_usd": 0.0001532,
+      "error": null
+    },
+    {
+      "example_id": "no-hardware-refunds",
+      "question": "What is the refund policy for hardware purchases?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "billing:c0003",
+        "billing:c0002",
+        "support:c0001",
+        "support:c0002",
+        "security:c0000",
+        "retention:c0002",
+        "billing:c0001",
+        "retention:c0001",
+        "api:c0000",
+        "support:c0000"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.09562799,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.011099997209385037
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.0664000035612844
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.043799998820759356
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12509999942267314
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06990000110818073
+        }
+      ],
+      "latency_ms": 1.9481999988784082,
+      "cost_usd": 1.8e-7,
+      "error": null
+    },
+    {
+      "example_id": "no-on-prem",
+      "question": "Is there an on-premises deployment option?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "security:c0002",
+        "api:c0000",
+        "changelog:c0001",
+        "security:c0000",
+        "retention:c0000",
+        "api:c0003",
+        "ingestion:c0000",
+        "changelog:c0000",
+        "workspaces:c0001",
+        "security:c0001"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.07046373,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.011399999493733048
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06399999983841553
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.030199997127056122
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11420000373618677
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06939999730093405
+        }
+      ],
+      "latency_ms": 2.1280999935697764,
+      "cost_usd": 2e-7,
+      "error": null
+    },
+    {
+      "example_id": "no-phone-support",
+      "question": "What is the phone number for Orbitra support?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "support:c0000",
+        "security:c0004",
+        "billing:c0002",
+        "billing:c0000",
+        "errors:c0003",
+        "ingestion:c0000",
+        "support:c0002",
+        "errors:c0000",
+        "errors:c0002",
+        "errors:c0001"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.16442282,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.013500000932253897
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07390000246232376
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05270000110613182
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1263999947695993
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07219999679364264
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030700000934302807
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.030800001695752144
+        }
+      ],
+      "latency_ms": 1.8542000034358352,
+      "cost_usd": 0.0001258,
+      "error": null
+    },
+    {
+      "example_id": "no-sdk-languages",
+      "question": "Which programming languages have official Orbitra SDKs?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0000",
+        "billing:c0000",
+        "billing:c0002",
+        "security:c0004",
+        "support:c0000",
+        "errors:c0000",
+        "changelog:c0002",
+        "errors:c0002",
+        "errors:c0003",
+        "api:c0003"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.12117549,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.013199998647905886
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.0684000042383559
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.014999997802078724
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.09639999916544184
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.08169999637175351
+        }
+      ],
+      "latency_ms": 1.231799993547611,
+      "cost_usd": 2e-7,
+      "error": null
+    },
+    {
+      "example_id": "no-starter-audit-logs",
+      "question": "How long are audit logs retained on the Starter plan?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "security:c0003",
+        "retention:c0000",
+        "api:c0001",
+        "support:c0000",
+        "billing:c0000",
+        "changelog:c0001",
+        "retention:c0001",
+        "support:c0002",
+        "retention:c0002",
+        "billing:c0002"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.74961954,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.009700001101009548
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06460000440711156
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05310000415192917
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1261000070371665
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06739999662386253
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030399998649954796
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.030200004403013736
+        }
+      ],
+      "latency_ms": 1.942900002177339,
+      "cost_usd": 0.00017482,
+      "error": null
+    },
+    {
+      "example_id": "no-token-limit",
+      "question": "What is the maximum number of API tokens per workspace?",
+      "answerable": false,
+      "tags": [
+        "distractor"
+      ],
+      "retrieved_keys": [
+        "api:c0000",
+        "api:c0001",
+        "workspaces:c0000",
+        "security:c0002",
+        "errors:c0001",
+        "ingestion:c0001",
+        "errors:c0000",
+        "security:c0003",
+        "security:c0001",
+        "workspaces:c0001"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.40457857,
+      "abstained": true,
+      "abstention_reason": "model_abstained",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.014099998224992305
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.08230000094044954
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.060200000007171184
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12689999857684597
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07280000136233866
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03369999467395246
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.043000000005122274
+        }
+      ],
+      "latency_ms": 1.0772999958135188,
+      "cost_usd": 0.00016162,
+      "error": null
+    },
+    {
+      "example_id": "ood-boiling-point",
+      "question": "What is the boiling point of water at sea level in Celsius?",
+      "answerable": false,
+      "tags": [
+        "out-of-domain"
+      ],
+      "retrieved_keys": [
+        "changelog:c0002",
+        "changelog:c0000",
+        "retention:c0001",
+        "errors:c0001",
+        "api:c0003",
+        "billing:c0001",
+        "billing:c0003",
+        "support:c0002",
+        "billing:c0002",
+        "errors:c0003"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.019857448,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.012200005585327744
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06669999856967479
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.0501000031363219
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1224999941769056
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07029999687802047
+        }
+      ],
+      "latency_ms": 0.8713999995961785,
+      "cost_usd": 2.6e-7,
+      "error": null
+    },
+    {
+      "example_id": "ood-world-cup",
+      "question": "Who won the 2022 FIFA World Cup?",
+      "answerable": false,
+      "tags": [
+        "out-of-domain"
+      ],
+      "retrieved_keys": [
+        "ingestion:c0002",
+        "ingestion:c0001",
+        "retention:c0000",
+        "errors:c0000",
+        "api:c0000",
+        "api:c0002",
+        "ingestion:c0003",
+        "ingestion:c0000",
+        "billing:c0003",
+        "api:c0003"
+      ],
+      "relevant_ranks": [],
+      "recall_at_k": {},
+      "reciprocal_rank": 0.0,
+      "retrieval_confidence": 0.035480924,
+      "abstained": true,
+      "abstention_reason": "low_retrieval_confidence",
+      "abstention_correct": true,
+      "groundedness": null,
+      "citation_precision": null,
+      "must_include_hit_rate": null,
+      "answer_text": "Insufficient evidence in the provided documents",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.014400000509340316
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.079699995694682
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03840000135824084
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12309999874560162
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0718000010238029
+        }
+      ],
+      "latency_ms": 0.6057999999029562,
+      "cost_usd": 2e-7,
+      "error": null
+    },
+    {
+      "example_id": "overage-price",
+      "question": "How are events above the plan allowance charged?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "billing:c0004",
+        "billing:c0000",
+        "billing:c0003",
+        "ingestion:c0001",
+        "api:c0001",
+        "billing:c0001",
+        "billing:c0002",
+        "support:c0001",
+        "retention:c0000",
+        "ingestion:c0002"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.91760606,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Events above the plan allowance are billed at $0.20 per additional 10,000 events [billing:c0004]. Overage charges appear on the next monthly invoice [billing:c0004].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.015399993571918458
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.09680000221123919
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.06469999789260328
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12489999789977446
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07239999831654131
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03310000465717167
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.08019999950192869
+        }
+      ],
+      "latency_ms": 1.1031000030925497,
+      "cost_usd": 0.00015328,
+      "error": null
+    },
+    {
+      "example_id": "ownership-transfer",
+      "question": "How is workspace ownership transferred?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "workspaces:c0001",
+        "workspaces:c0000",
+        "retention:c0002",
+        "security:c0002",
+        "security:c0001",
+        "api:c0000",
+        "retention:c0000",
+        "changelog:c0001",
+        "workspaces:c0002",
+        "retention:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8449346,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "The Owner can transfer ownership to an existing Admin from Settings > Members, and the previous Owner becomes an Admin [workspaces:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010799994925037026
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06679999933112413
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02409999433439225
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.1064000025507994
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06990000110818073
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030700000934302807
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.053499999921768904
+        }
+      ],
+      "latency_ms": 1.9466999947326258,
+      "cost_usd": 0.00014772,
+      "error": null
+    },
+    {
+      "example_id": "pagination",
+      "question": "How do I fetch the next page from a list endpoint?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "api:c0002",
+        "changelog:c0000",
+        "api:c0001",
+        "api:c0000",
+        "errors:c0000",
+        "errors:c0002",
+        "ingestion:c0001",
+        "api:c0003",
+        "changelog:c0002",
+        "security:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.83742094,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 0.0,
+      "answer_text": "Pass that value as the cursor query parameter to fetch the next page [api:c0002].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.009399998816661537
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06849999772384763
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.048800000513438135
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.13719999697059393
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0802000067778863
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.031600000511389226
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.06669999856967479
+        }
+      ],
+      "latency_ms": 2.9441000006045215,
+      "cost_usd": 0.00016684,
+      "error": null
+    },
+    {
+      "example_id": "pro-price",
+      "question": "How much does the Pro plan cost?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "billing:c0000",
+        "billing:c0001",
+        "api:c0001",
+        "support:c0000",
+        "support:c0001",
+        "billing:c0004",
+        "retention:c0000",
+        "billing:c0003",
+        "support:c0002",
+        "security:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.81347597,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 0.5,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "The Pro plan costs $49 per seat per month [billing:c0000]. Customers who pay annually receive a 15% discount on the Pro plan [billing:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.014099998224992305
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.0655999974696897
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.042100000428035855
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12289999722270295
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.10260000271955505
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03380000271135941
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07890000415500253
+        }
+      ],
+      "latency_ms": 2.90580000000773,
+      "cost_usd": 0.00018446,
+      "error": null
+    },
+    {
+      "example_id": "rate-limit-pro",
+      "question": "What is the API rate limit per token on the Pro plan?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "api:c0001",
+        "errors:c0001",
+        "billing:c0001",
+        "security:c0003",
+        "billing:c0000",
+        "api:c0000",
+        "ingestion:c0001",
+        "support:c0000",
+        "workspaces:c0000",
+        "support:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.9088853,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "The API allows 600 requests per minute per token on the Pro plan [api:c0001]. When the limit is exceeded, the API responds with HTTP 429 and a Retry-After header [api:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.012800002878066152
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06600000051548705
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05919999966863543
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.14060000103199854
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0990999978967011
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.04310000076657161
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.08610000077169389
+        }
+      ],
+      "latency_ms": 1.8008000042755157,
+      "cost_usd": 0.00017446,
+      "error": null
+    },
+    {
+      "example_id": "rate-limit-response",
+      "question": "What does the API respond with when the rate limit is exceeded?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "api:c0001",
+        "errors:c0001",
+        "errors:c0002",
+        "ingestion:c0001",
+        "retention:c0001",
+        "support:c0002",
+        "api:c0000",
+        "api:c0002",
+        "ingestion:c0003",
+        "ingestion:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.91936076,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 0.5,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "When the rate limit is exceeded, the API responds with HTTP 429 and a Retry-After header [api:c0001]. The error code ORB-4290 indicates the per-token rate limit was exceeded, and you should wait the number of seconds given in Retry-After before retrying [errors:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.010399999155197293
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.0664000035612844
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05089999467600137
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.16090000281110406
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.08430000161752105
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03659999492811039
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.10599999950500205
+        }
+      ],
+      "latency_ms": 2.4183999994420446,
+      "cost_usd": 0.00021956,
+      "error": null
+    },
+    {
+      "example_id": "refund-destination",
+      "question": "Where does refunded money go, and how long does it take to arrive?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "billing:c0003",
+        "billing:c0002",
+        "support:c0002",
+        "security:c0000",
+        "support:c0001",
+        "retention:c0001",
+        "api:c0000",
+        "billing:c0001",
+        "retention:c0002",
+        "security:c0004"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.31811485,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Refunds are returned to the original payment method within 10 business days [billing:c0003].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.024500004656147212
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07929999992484227
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.04099999932805076
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.12520000018412247
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.11079999967478216
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.051099996198900044
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07360000017797574
+        }
+      ],
+      "latency_ms": 2.3713999980827793,
+      "cost_usd": 0.000133,
+      "error": null
+    },
+    {
+      "example_id": "refund-window",
+      "question": "How long after a charge can a monthly subscription be refunded?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "billing:c0003",
+        "billing:c0002",
+        "support:c0001",
+        "security:c0000",
+        "retention:c0002",
+        "billing:c0001",
+        "retention:c0001",
+        "billing:c0004",
+        "api:c0000",
+        "support:c0002"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.9134376,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Monthly subscriptions can be refunded within 14 days of the charge, provided fewer than 1,000 events were ingested during that period. [billing:c0003]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.023699998564552516
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.3132999991066754
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.06040000153006986
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.13469999976223335
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.0838999985717237
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.040400002035312355
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.2294000005349517
+        }
+      ],
+      "latency_ms": 1.7694000052870251,
+      "cost_usd": 0.00014434,
+      "error": null
+    },
+    {
+      "example_id": "region-change",
+      "question": "Can I move my workspace to a different region later on?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "security:c0002",
+        "workspaces:c0001",
+        "retention:c0002",
+        "workspaces:c0000",
+        "api:c0000",
+        "security:c0001",
+        "retention:c0000",
+        "changelog:c0002",
+        "workspaces:c0002",
+        "retention:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8058924,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "No, the region is chosen when the workspace is created and cannot be changed afterwards. [security:c0002]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.011900003300979733
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.0638999990769662
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.04489999992074445
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11929999891435727
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.06990000110818073
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03290000313427299
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.051399998483248055
+        }
+      ],
+      "latency_ms": 1.9797999993897974,
+      "cost_usd": 0.00017844,
+      "error": null
+    },
+    {
+      "example_id": "retention-pro",
+      "question": "How long are raw events retained on the Pro plan?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "retention:c0000",
+        "security:c0003",
+        "billing:c0000",
+        "billing:c0003",
+        "billing:c0001",
+        "billing:c0004",
+        "api:c0001",
+        "retention:c0001",
+        "ingestion:c0001",
+        "ingestion:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.90869105,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Raw events are retained for 13 months on the Pro plan. [retention:c0000]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.012899996363557875
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06609999400097877
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.05589999636868015
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.13659999967785552
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.08230000094044954
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.035099998058285564
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.057600002037361264
+        }
+      ],
+      "latency_ms": 2.3285999996005557,
+      "cost_usd": 0.00013462,
+      "error": null
+    },
+    {
+      "example_id": "service-credit-enterprise",
+      "question": "What service credit do Enterprise customers receive when uptime is missed?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "support:c0001",
+        "support:c0000",
+        "support:c0002",
+        "api:c0001",
+        "billing:c0001",
+        "billing:c0000",
+        "billing:c0004",
+        "security:c0003",
+        "retention:c0000",
+        "changelog:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.89121616,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Enterprise customers receive a credit of 25% of the monthly fee when monthly uptime falls below the commitment [support:c0001]. Credits must be requested within 30 days of the end of the affected month [support:c0001].",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.013999997463542968
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07130000449251384
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03989999822806567
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11809999705292284
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07259999983943999
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.030499999411404133
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.0754000066081062
+        }
+      ],
+      "latency_ms": 1.480999999330379,
+      "cost_usd": 0.00015544,
+      "error": null
+    },
+    {
+      "example_id": "sso-passwords",
+      "question": "What happens to password logins when SSO enforcement is enabled?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "security:c0001",
+        "security:c0000",
+        "api:c0000",
+        "retention:c0001",
+        "security:c0003",
+        "security:c0002",
+        "workspaces:c0000",
+        "errors:c0000",
+        "changelog:c0001",
+        "retention:c0002"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.9466806,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "When SSO enforcement is enabled, password logins are disabled for all members except the workspace Owner. [security:c0001]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.016399993910454214
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.11280000035185367
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.03970000398112461
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11220000305911526
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07250000635394827
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.031799994758330286
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05800000508315861
+        }
+      ],
+      "latency_ms": 1.0695999953895807,
+      "cost_usd": 0.00014286,
+      "error": null
+    },
+    {
+      "example_id": "support-response-pro",
+      "question": "How quickly does support respond to Pro customers?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "support:c0002",
+        "support:c0001",
+        "api:c0001",
+        "support:c0000",
+        "billing:c0001",
+        "security:c0003",
+        "retention:c0001",
+        "errors:c0003",
+        "billing:c0003",
+        "retention:c0000"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8846886,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Pro customers receive a first response within 8 business hours. [support:c0002]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.011199997970834374
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.06659999780822545
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02649999805726111
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.10439999459777027
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07030000415397808
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.031299998227041215
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.04909999552182853
+        }
+      ],
+      "latency_ms": 1.915499997267034,
+      "cost_usd": 0.00012638,
+      "error": null
+    },
+    {
+      "example_id": "token-expiry",
+      "question": "When do API tokens expire?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "api:c0000",
+        "errors:c0000",
+        "security:c0003",
+        "security:c0000",
+        "api:c0001",
+        "api:c0003",
+        "workspaces:c0000",
+        "retention:c0001",
+        "workspaces:c0002",
+        "billing:c0003"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8473754,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 0.5,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "API tokens expire after 180 days unless a shorter lifetime is chosen. [api:c0000] If a token has expired, error ORB-4012 is returned and a new token must be created in Settings > API tokens. [errors:c0000]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.015700003132224083
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.07929999992484227
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.02649999805726111
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.20650000078603625
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.09410000347997993
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.0411000000895001
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.09899999713525176
+        }
+      ],
+      "latency_ms": 1.228099994477816,
+      "cost_usd": 0.00015632,
+      "error": null
+    },
+    {
+      "example_id": "uptime-enterprise",
+      "question": "What monthly uptime does Orbitra commit to on Enterprise?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "lexical"
+      ],
+      "retrieved_keys": [
+        "support:c0000",
+        "billing:c0000",
+        "support:c0001",
+        "billing:c0002",
+        "security:c0004",
+        "ingestion:c0000",
+        "support:c0002",
+        "retention:c0000",
+        "security:c0003",
+        "api:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.96273285,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 1.0,
+      "answer_text": "Orbitra commits to 99.95% monthly uptime on Enterprise. [support:c0000]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.015099998563528061
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.08270000398624688
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.048800000513438135
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.11140000424347818
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.08260000322479755
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.032500000088475645
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.05439999949885532
+        }
+      ],
+      "latency_ms": 1.0314000028301962,
+      "cost_usd": 0.00013872,
+      "error": null
+    },
+    {
+      "example_id": "workspace-restore",
+      "question": "Can a deleted workspace be restored, and for how long?",
+      "answerable": true,
+      "tags": [
+        "single-hop",
+        "paraphrase"
+      ],
+      "retrieved_keys": [
+        "retention:c0002",
+        "retention:c0000",
+        "retention:c0001",
+        "api:c0000",
+        "workspaces:c0002",
+        "workspaces:c0000",
+        "security:c0002",
+        "workspaces:c0001",
+        "security:c0001",
+        "changelog:c0001"
+      ],
+      "relevant_ranks": [
+        1
+      ],
+      "recall_at_k": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0,
+        "10": 1.0
+      },
+      "reciprocal_rank": 1.0,
+      "retrieval_confidence": 0.8415267,
+      "abstained": false,
+      "abstention_reason": null,
+      "abstention_correct": true,
+      "groundedness": 1.0,
+      "citation_precision": 1.0,
+      "must_include_hit_rate": 0.0,
+      "answer_text": "After that, its data is scheduled for permanent removal. [retention:c0002]",
+      "timings": [
+        {
+          "stage": "embed_query",
+          "duration_ms": 0.015500001609325409
+        },
+        {
+          "stage": "retrieve_dense",
+          "duration_ms": 0.10060000204248354
+        },
+        {
+          "stage": "retrieve_lexical",
+          "duration_ms": 0.06579999899258837
+        },
+        {
+          "stage": "fuse",
+          "duration_ms": 0.13949999993201345
+        },
+        {
+          "stage": "rerank",
+          "duration_ms": 0.07370000093942508
+        },
+        {
+          "stage": "generate",
+          "duration_ms": 0.03319999814266339
+        },
+        {
+          "stage": "verify_citations",
+          "duration_ms": 0.07929999992484227
+        }
+      ],
+      "latency_ms": 1.0693000003811903,
+      "cost_usd": 0.00017424,
+      "error": null
+    }
+  ]
+}

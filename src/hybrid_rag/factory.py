@@ -1,0 +1,84 @@
+"""Composition root: build concrete components from :class:`Settings`. The only place that
+knows which adapter backs which interface."""
+
+from hybrid_rag.config import EmbeddingSettings, LLMSettings, RerankerSettings, Settings
+from hybrid_rag.providers.base import EmbeddingProvider, Reranker
+from hybrid_rag.providers.llm import LLMProvider
+from hybrid_rag.retrieval.hybrid import HybridRetriever
+from hybrid_rag.storage.base import ChunkStore
+
+
+def build_embedder(s: EmbeddingSettings) -> EmbeddingProvider:
+    if s.kind == "fake":
+        from hybrid_rag.providers.fakes import HashingEmbedder
+
+        return HashingEmbedder(dimensions=s.dimensions, model=s.model)
+    from hybrid_rag.providers.openai_compat import OpenAICompatibleEmbedder
+
+    return OpenAICompatibleEmbedder(s)
+
+
+def reranker_name(s: RerankerSettings) -> str | None:
+    """The ``name`` the built reranker will report, without building it (cassette keys)."""
+    if s.kind == "none":
+        return None
+    if s.kind == "fake":
+        return "fake-overlap"
+    if s.kind == "http":
+        return f"http:{s.api_style}:{s.model}"
+    return s.model
+
+
+def llm_model_name(s: LLMSettings) -> str:
+    return "fake-extractive" if s.kind == "fake" else s.model
+
+
+def build_reranker(s: RerankerSettings) -> Reranker | None:
+    if s.kind == "none":
+        return None
+    if s.kind == "fake":
+        from hybrid_rag.providers.fakes import OverlapReranker
+
+        return OverlapReranker()
+    if s.kind == "http":
+        from hybrid_rag.providers.rerankers import HttpReranker
+
+        return HttpReranker(s)
+    from hybrid_rag.providers.rerankers import CrossEncoderReranker
+
+    return CrossEncoderReranker(s)
+
+
+def build_llm(s: LLMSettings) -> LLMProvider:
+    if s.kind == "fake":
+        from hybrid_rag.generation.fake_llm import ExtractiveLLM
+
+        return ExtractiveLLM()
+    if s.kind == "anthropic":
+        from hybrid_rag.providers.anthropic_llm import AnthropicLLM
+
+        return AnthropicLLM(s)
+    from hybrid_rag.providers.llm import OpenAICompatibleLLM
+
+    return OpenAICompatibleLLM(s)
+
+
+async def build_store(settings: Settings) -> ChunkStore:
+    if settings.store.backend == "memory":
+        from hybrid_rag.storage.memory import InMemoryChunkStore
+
+        return InMemoryChunkStore(settings.embedding.dimensions)
+    from hybrid_rag.storage.postgres import PostgresChunkStore
+
+    return await PostgresChunkStore.connect(
+        settings.database.url,
+        settings.embedding.dimensions,
+        min_size=settings.database.pool_min_size,
+        max_size=settings.database.pool_max_size,
+    )
+
+
+def build_retriever(
+    settings: Settings, store: ChunkStore, embedder: EmbeddingProvider, reranker: Reranker | None
+) -> HybridRetriever:
+    return HybridRetriever(store, embedder, reranker, settings.retrieval)

@@ -1,0 +1,56 @@
+# Comparison run: Claude Haiku 5.5 (small, cheap) with the same retrieval stack.
+#
+# Real cloud models through OpenRouter (https://openrouter.ai). One OpenRouter key covers
+# all three roles; keep it in .env (gitignored), never in this file:
+#   HRAG_EMBEDDING__API_KEY=sk-or-...
+#   HRAG_RERANKER__API_KEY=sk-or-...
+#   HRAG_LLM__API_KEY=sk-or-...
+#
+# Record once (costs credits):   hybrid-rag eval run ... -c <this file> --mode record
+# Reproduce offline, for free:   hybrid-rag eval run ... -c <this file>   (mode: replay)
+# All OpenRouter configs share one cassette, so embeddings and rerank calls are recorded once.
+# Everything that affects results is pinned here, so a local .env cannot change the numbers.
+
+settings:
+  store: { backend: memory }
+  embedding:
+    kind: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    model: openai/text-embedding-3-small
+    dimensions: 1536
+    query_prefix: ""
+    document_prefix: ""
+  reranker:
+    kind: http
+    api_style: cohere # OpenRouter serves POST /api/v1/rerank in Cohere's request shape
+    base_url: https://openrouter.ai/api
+    model: cohere/rerank-v3.5
+  llm:
+    kind: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    model: anthropic/claude-haiku-5.5
+    temperature: 0.0 # dropped by OpenRouter for models that do not accept it
+    seed: 7
+    max_output_tokens: 800
+  chunking: { tokenizer: cl100k_base, max_tokens: 300, overlap_tokens: 40 }
+  retrieval:
+    { dense_k: 50, lexical_k: 50, rrf_k: 60, rerank_candidates: 30, rerank_top_n: 8 }
+  # From `hybrid-rag eval calibrate` (2026-11-29): accuracy is flat from 0.00 to 0.30 for all
+  # three models; 0.15 is the middle of that plateau and skips 13% of LLM calls.
+  abstention: { min_rerank_score: 0.15, min_supporting_chunks: 1 }
+  generation:
+    { max_context_tokens: 3000, max_context_chunks: 8, uncited_sentence_policy: drop }
+
+eval:
+  mode: replay
+  cassette_path: evals/cassettes/openrouter.jsonl
+  k_values: [1, 3, 5, 10]
+  groundedness: lexical
+  support_threshold: 0.6
+  concurrency: 4
+
+gate:
+  min_recall_at_5: 0.85
+  min_mrr: 0.70
+  min_groundedness: 0.85
+  min_abstention_accuracy: 0.85

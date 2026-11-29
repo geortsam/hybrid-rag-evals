@@ -1,0 +1,433 @@
+# Golden dataset for the fictional "Orbitra" analytics product (evals/corpus/orbitra).
+#
+# Relevance is labelled with verbatim evidence quotes (not chunk ids), so labels survive
+# re-chunking. Unanswerable items are deliberately on-topic where possible: they share
+# vocabulary with the corpus but the specific fact is absent, which is exactly where a
+# RAG system is tempted to hallucinate.
+#
+# Tags: single-hop | multi-hop, lexical (exact identifiers/numbers) | paraphrase,
+#       distractor (unanswerable, on-topic) | out-of-domain (unanswerable, off-topic).
+
+name: orbitra-golden
+version: "1.0"
+corpus_dir: ../corpus/orbitra
+
+examples:
+  # ------------------------------------------------------------- billing ---
+  - id: refund-window
+    question: How long after a charge can a monthly subscription be refunded?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: Monthly subscriptions can be refunded within 14 days of the charge
+    reference_answer: Within 14 days of the charge, if fewer than 1,000 events were ingested.
+    must_include: ["14 days"]
+    tags: [single-hop, paraphrase]
+
+  - id: refund-destination
+    question: Where does refunded money go, and how long does it take to arrive?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: Refunds are returned to the original payment method within 10 business days.
+    reference_answer: To the original payment method, within 10 business days.
+    must_include: ["original payment method", "10 business days"]
+    tags: [single-hop, paraphrase]
+
+  - id: pro-price
+    question: How much does the Pro plan cost?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: The Pro plan costs $49 per seat per month
+    reference_answer: $49 per seat per month.
+    must_include: ["$49"]
+    tags: [single-hop, lexical]
+
+  - id: annual-discount
+    question: What discount do customers get for paying annually for Pro?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: Customers who pay annually receive a 15% discount on the Pro plan.
+    reference_answer: 15%.
+    must_include: ["15%"]
+    tags: [single-hop, lexical]
+
+  - id: overage-price
+    question: How are events above the plan allowance charged?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: Events above the plan allowance are billed at $0.20 per additional 10,000 events.
+    reference_answer: $0.20 per additional 10,000 events, on the next monthly invoice.
+    must_include: ["$0.20"]
+    tags: [single-hop, lexical]
+
+  - id: bank-transfer-monthly
+    question: Can I pay for a monthly plan by bank transfer?
+    answerable: true
+    evidence:
+      - doc_id: billing
+        quote: bank transfers are available only on annual contracts
+    reference_answer: No, bank transfers are only available on annual contracts.
+    must_include: ["annual"]
+    tags: [single-hop, paraphrase]
+
+  # ------------------------------------------------------------ security ---
+  - id: encryption-at-rest
+    question: Which algorithm is used to encrypt customer data at rest?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: All customer data is encrypted at rest using AES-256
+    reference_answer: AES-256.
+    must_include: ["AES-256"]
+    tags: [single-hop, lexical]
+
+  - id: key-rotation
+    question: How often are encryption keys rotated?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: rotated every 90 days
+    reference_answer: Every 90 days.
+    must_include: ["90 days"]
+    tags: [single-hop, lexical]
+
+  - id: sso-passwords
+    question: What happens to password logins when SSO enforcement is enabled?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: When SSO enforcement is enabled, password logins are disabled for all members except the workspace Owner.
+    reference_answer: They are disabled for everyone except the workspace Owner.
+    must_include: ["Owner"]
+    tags: [single-hop, lexical]
+
+  - id: hosting-regions
+    question: In which regions can a workspace be hosted?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: eu-central (Frankfurt) or us-east (Virginia)
+    reference_answer: eu-central (Frankfurt) or us-east (Virginia).
+    must_include: ["eu-central", "us-east"]
+    tags: [single-hop, paraphrase]
+
+  - id: region-change
+    question: Can I move my workspace to a different region later on?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: The region is chosen when the workspace is created and cannot be changed afterwards.
+    reference_answer: No, the region is fixed at creation.
+    must_include: ["cannot"]
+    tags: [single-hop, paraphrase]
+
+  - id: audit-retention-enterprise
+    question: How long are audit logs retained on Enterprise?
+    answerable: true
+    evidence:
+      - doc_id: security
+        quote: Audit logs are retained for 400 days on Enterprise and 90 days on Pro.
+    reference_answer: 400 days.
+    must_include: ["400 days"]
+    tags: [single-hop, lexical]
+
+  # ----------------------------------------------------------------- api ---
+  - id: token-expiry
+    question: When do API tokens expire?
+    answerable: true
+    evidence:
+      - doc_id: api
+        quote: expire after 180 days unless a shorter lifetime is chosen
+    reference_answer: After 180 days unless a shorter lifetime is chosen.
+    must_include: ["180 days"]
+    tags: [single-hop, lexical]
+
+  - id: rate-limit-pro
+    question: What is the API rate limit per token on the Pro plan?
+    answerable: true
+    evidence:
+      - doc_id: api
+        quote: The API allows 600 requests per minute per token on Pro
+    reference_answer: 600 requests per minute per token.
+    must_include: ["600"]
+    tags: [single-hop, lexical]
+
+  - id: rate-limit-response
+    question: What does the API respond with when the rate limit is exceeded?
+    answerable: true
+    evidence:
+      - doc_id: api
+        quote: When the limit is exceeded the API responds with HTTP 429 and a Retry-After header.
+    reference_answer: HTTP 429 with a Retry-After header.
+    must_include: ["429"]
+    tags: [single-hop, lexical]
+
+  - id: pagination
+    question: How do I fetch the next page from a list endpoint?
+    answerable: true
+    evidence:
+      - doc_id: api
+        quote: Each response includes a next_cursor field; pass it as the cursor query parameter to fetch the next page.
+    reference_answer: Pass the next_cursor value as the cursor query parameter.
+    must_include: ["next_cursor"]
+    tags: [single-hop, paraphrase]
+
+  # -------------------------------------------------------------- errors ---
+  - id: error-4012
+    question: What does error ORB-4012 mean?
+    answerable: true
+    evidence:
+      - doc_id: errors
+        quote: ORB-4012 means the API token has expired
+    reference_answer: The API token has expired; create a new one in Settings > API tokens.
+    must_include: ["expired"]
+    tags: [single-hop, lexical]
+
+  - id: error-5031
+    question: How should a client handle ORB-5031?
+    answerable: true
+    evidence:
+      - doc_id: errors
+        quote: ORB-5031 means the ingestion queue is temporarily full; retry with exponential backoff starting at 2 seconds.
+    reference_answer: Retry with exponential backoff starting at 2 seconds.
+    must_include: ["exponential backoff"]
+    tags: [single-hop, lexical]
+
+  - id: error-4130
+    question: What causes ORB-4130 and how do I fix it?
+    answerable: true
+    evidence:
+      - doc_id: errors
+        quote: ORB-4130 means the request body exceeded the 10 MB batch size limit; split the batch into smaller requests.
+    reference_answer: The body exceeded the 10 MB batch limit; split the batch.
+    must_include: ["10 MB"]
+    tags: [single-hop, lexical]
+
+  # ----------------------------------------------------------- ingestion ---
+  - id: ingestion-sources
+    question: Which data sources can Orbitra ingest events from?
+    answerable: true
+    evidence:
+      - doc_id: ingestion
+        quote: Orbitra can ingest events from the HTTP Events API, Amazon S3, Google Cloud Storage and PostgreSQL change data capture.
+    reference_answer: HTTP Events API, Amazon S3, Google Cloud Storage and PostgreSQL CDC.
+    must_include: ["Amazon S3"]
+    tags: [single-hop, paraphrase]
+
+  - id: max-event-size
+    question: What is the largest single event that will be accepted?
+    answerable: true
+    evidence:
+      - doc_id: ingestion
+        quote: Individual events larger than 1 MB are rejected.
+    reference_answer: 1 MB.
+    must_include: ["1 MB"]
+    tags: [single-hop, paraphrase]
+
+  - id: dedup-retries
+    question: Will retrying a request after a timeout create duplicate events?
+    answerable: true
+    evidence:
+      - doc_id: ingestion
+        quote: Events that share the same event_id within a 24-hour window are deduplicated
+    reference_answer: No, events with the same event_id within 24 hours are deduplicated.
+    must_include: ["event_id"]
+    tags: [single-hop, paraphrase]
+
+  # ----------------------------------------------------------- retention ---
+  - id: retention-pro
+    question: How long are raw events retained on the Pro plan?
+    answerable: true
+    evidence:
+      - doc_id: retention
+        quote: Raw events are retained for 30 days on Starter, 13 months on Pro and 25 months on Enterprise.
+    reference_answer: 13 months.
+    must_include: ["13 months"]
+    tags: [single-hop, lexical]
+
+  - id: deletion-backups
+    question: How long until deleted data is also removed from backups?
+    answerable: true
+    evidence:
+      - doc_id: retention
+        quote: Deleted data is removed from backups within 35 days
+    reference_answer: Within 35 days.
+    must_include: ["35 days"]
+    tags: [single-hop, paraphrase]
+
+  - id: workspace-restore
+    question: Can a deleted workspace be restored, and for how long?
+    answerable: true
+    evidence:
+      - doc_id: retention
+        quote: scheduled for permanent removal after a 14-day grace period
+      - doc_id: retention
+        quote: During the grace period the Owner can restore the workspace from the billing page.
+    reference_answer: Yes, the Owner can restore it during the 14-day grace period.
+    must_include: ["14-day"]
+    tags: [single-hop, paraphrase]
+
+  # ---------------------------------------------------------- workspaces ---
+  - id: analyst-permissions
+    question: What is a member with the Analyst role allowed to do?
+    answerable: true
+    evidence:
+      - doc_id: workspaces
+        quote: Analysts can create and edit dashboards.
+    reference_answer: Create and edit dashboards.
+    must_include: ["dashboards"]
+    tags: [single-hop, lexical]
+
+  - id: ownership-transfer
+    question: How is workspace ownership transferred?
+    answerable: true
+    evidence:
+      - doc_id: workspaces
+        quote: The Owner can transfer ownership to an existing Admin from Settings > Members; the previous Owner becomes an Admin.
+    reference_answer: The Owner transfers it to an existing Admin from Settings > Members.
+    must_include: ["Admin"]
+    tags: [single-hop, paraphrase]
+
+  - id: invitation-expiry
+    question: How long do invitations stay valid?
+    answerable: true
+    evidence:
+      - doc_id: workspaces
+        quote: Invitations expire after 7 days.
+    reference_answer: 7 days.
+    must_include: ["7 days"]
+    tags: [single-hop, paraphrase]
+
+  # ------------------------------------------------------------- support ---
+  - id: uptime-enterprise
+    question: What monthly uptime does Orbitra commit to on Enterprise?
+    answerable: true
+    evidence:
+      - doc_id: support
+        quote: Orbitra commits to 99.9% monthly uptime on Pro and 99.95% on Enterprise.
+    reference_answer: 99.95%.
+    must_include: ["99.95%"]
+    tags: [single-hop, lexical]
+
+  - id: service-credit-enterprise
+    question: What service credit do Enterprise customers receive when uptime is missed?
+    answerable: true
+    evidence:
+      - doc_id: support
+        quote: Enterprise customers receive a credit of 25%
+    reference_answer: 25% of the monthly fee.
+    must_include: ["25%"]
+    tags: [single-hop, lexical]
+
+  - id: support-response-pro
+    question: How quickly does support respond to Pro customers?
+    answerable: true
+    evidence:
+      - doc_id: support
+        quote: Pro customers receive a first response within 8 business hours.
+    reference_answer: Within 8 business hours.
+    must_include: ["8 business hours"]
+    tags: [single-hop, paraphrase]
+
+  # ----------------------------------------------------------- multi-hop ---
+  - id: multihop-rate-limit
+    question: When my token exceeds the rate limit, which HTTP status and Orbitra error code do I get?
+    answerable: true
+    evidence:
+      - doc_id: api
+        quote: When the limit is exceeded the API responds with HTTP 429 and a Retry-After header.
+      - doc_id: errors
+        quote: ORB-4290 means the per-token rate limit was exceeded.
+    reference_answer: HTTP 429 with error ORB-4290; wait for the Retry-After interval.
+    must_include: ["429", "ORB-4290"]
+    tags: [multi-hop, lexical]
+
+  - id: multihop-expired-token
+    question: My requests fail with ORB-4012. Which role is allowed to create a replacement API token?
+    answerable: true
+    evidence:
+      - doc_id: errors
+        quote: ORB-4012 means the API token has expired
+      - doc_id: workspaces
+        quote: Admins manage members, API tokens and integrations.
+    reference_answer: The token expired; an Admin can create a new one.
+    must_include: ["Admin"]
+    tags: [multi-hop, lexical]
+
+  - id: multihop-batch-limit
+    question: What is the size limit for one ingestion request, and which error code is returned when it is exceeded?
+    answerable: true
+    evidence:
+      - doc_id: ingestion
+        quote: Each request to the HTTP Events API may contain up to 10 MB of JSON or 5,000 events, whichever is reached first.
+      - doc_id: errors
+        quote: ORB-4130 means the request body exceeded the 10 MB batch size limit; split the batch into smaller requests.
+    reference_answer: 10 MB or 5,000 events per request; exceeding it returns ORB-4130.
+    must_include: ["10 MB", "ORB-4130"]
+    tags: [multi-hop, lexical]
+
+  # ---------------------------------------------- unanswerable: distractors ---
+  - id: no-hardware-refunds
+    question: What is the refund policy for hardware purchases?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-azure-ingestion
+    question: How do I configure ingestion from Azure Blob Storage?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-token-limit
+    question: What is the maximum number of API tokens per workspace?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-certifications
+    question: Which SOC 2 or ISO 27001 certifications does Orbitra hold?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-phone-support
+    question: What is the phone number for Orbitra support?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-on-prem
+    question: Is there an on-premises deployment option?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-dashboard-limit
+    question: What is the maximum number of dashboards in a workspace?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-sdk-languages
+    question: Which programming languages have official Orbitra SDKs?
+    answerable: false
+    tags: [distractor]
+
+  - id: no-error-4044
+    question: What does error ORB-4044 mean?
+    answerable: false
+    tags: [distractor, lexical]
+
+  - id: no-starter-audit-logs
+    question: How long are audit logs retained on the Starter plan?
+    answerable: false
+    tags: [distractor]
+
+  # ------------------------------------------- unanswerable: out-of-domain ---
+  - id: ood-world-cup
+    question: Who won the 2022 FIFA World Cup?
+    answerable: false
+    tags: [out-of-domain]
+
+  - id: ood-boiling-point
+    question: What is the boiling point of water at sea level in Celsius?
+    answerable: false
+    tags: [out-of-domain]

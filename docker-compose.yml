@@ -1,0 +1,70 @@
+# Usage
+#   docker compose up -d db                      # Postgres (pgvector + pg_search BM25) only
+#   docker compose up -d                         # db + migrations + API
+#   docker compose --profile local-llm up -d     # ... + Ollama for fully local inference
+#
+# Tests never need this file: unit/integration tests use the in-memory backend.
+# `pytest -m pg` uses testcontainers to start its own throwaway database.
+
+name: hybrid-rag
+
+x-app-env: &app-env
+  env_file:
+    - path: .env
+      required: false # copy .env.example to .env to configure providers
+  environment:
+    HRAG_DATABASE__URL: postgresql://rag:rag@db:5432/rag
+    HRAG_STORE__BACKEND: postgres
+
+services:
+  db:
+    # ParadeDB = Postgres + pgvector + pg_search (true BM25 inside Postgres).
+    # Pin to a digest before production; the BM25 SQL is verified against it in Phase 2.
+    image: ${PARADEDB_IMAGE:-paradedb/paradedb:latest}
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+      POSTGRES_DB: rag
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app-env
+    build: .
+    command: ["hybrid-rag", "db", "migrate"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *app-env
+    build: .
+    command: ["uvicorn", "hybrid_rag.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ollama:
+    profiles: ["local-llm"]
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    ports: ["11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+    # Uncomment on a host with the NVIDIA container toolkit:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+volumes:
+  pgdata:
+  ollama:
