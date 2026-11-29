@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from hybrid_rag.api.schemas import ErrorResponse
+from hybrid_rag.api.security import AuthError
 from hybrid_rag.ingestion.pipeline import IngestError
 from hybrid_rag.observability.logging import get_logger
 from hybrid_rag.providers.base import ProviderError
@@ -18,12 +19,23 @@ def request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", "unknown"))
 
 
-def _response(request: Request, status: int, error: str, detail: str | None) -> JSONResponse:
+def _response(
+    request: Request,
+    status: int,
+    error: str,
+    detail: str | None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     body = ErrorResponse(request_id=request_id(request), error=error, detail=detail)
-    return JSONResponse(body.model_dump(), status_code=status)
+    return JSONResponse(body.model_dump(), status_code=status, headers=headers)
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AuthError)
+    async def auth_error(request: Request, exc: AuthError) -> JSONResponse:
+        log.info("auth.rejected", status=exc.status, error=exc.error)
+        return _response(request, exc.status, exc.error, exc.detail, exc.headers)
+
     @app.exception_handler(ProviderError)
     async def provider_error(request: Request, exc: ProviderError) -> JSONResponse:
         log.warning("upstream.provider_error", provider=exc.provider, error=str(exc))

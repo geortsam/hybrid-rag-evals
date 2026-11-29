@@ -40,7 +40,7 @@ async def test_rows_from_before_trust_tiers_are_tagged_official(
         assert await store.lexical_search("refunds", 5, official) == []
 
         applied = await migrate(pg_url, MIGRATIONS, embedding_model=EMBED_MODEL, embedding_dim=DIMS)
-        assert applied == ["0002_trust_tiers"]
+        assert applied[0] == "0002_trust_tiers"  # later migrations may follow
         assert [h.chunk.doc_id for h in await store.lexical_search("refunds", 5, official)] == [
             "billing"
         ]
