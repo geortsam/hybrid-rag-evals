@@ -57,4 +57,6 @@ class RequestContextMiddleware:
                     path=scope["path"],
                     status=status,
                     duration_ms=round((time.perf_counter() - start) * 1000.0, 3),
+                    # Set by the auth dependency: key name and public prefix, never the key.
+                    api_key=state.get("principal"),
                 )

@@ -8,6 +8,8 @@ A retrieval-augmented generation service that **only answers what its documents 
   Reciprocal Rank Fusion and reranked by a cross-encoder.
 - **Strict inline citations** in the form `[doc_id:chunk_id]`. Each one is checked against the
   passages the model was actually shown; unsupported sentences and invented ids are removed.
+- **API keys with scopes and per-key rate limits**: keys are hashed at rest, managed from
+  the CLI, and answer 401, 403 or 429 with `Retry-After`.
 - **Source trust tiers**: documents are tagged `official` or `community` at ingest. Answers
   use only official sources unless a request opts in, while everything stays searchable.
 - **Explicit abstention** (`Insufficient evidence in the provided documents`) when retrieval
@@ -26,8 +28,8 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 279 tests (262 offline in about 11 s,
-plus 17 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 303 tests (283 offline in about 11 s,
+plus 20 against a real Postgres).
 
 ---
 
@@ -180,7 +182,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 262 tests, offline, ~11 s
+pytest                                              # 283 tests, offline, ~11 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -205,7 +207,8 @@ HRAG_STORE__BACKEND=postgres hybrid-rag serve
 ```
 
 Or run everything in containers: `docker compose up -d` (db → migrate → api), adding
-`--profile local-llm` to start Ollama too.
+`--profile local-llm` to start Ollama too. The containerised API requires API keys; create
+one with `docker compose run --rm migrate hybrid-rag keys create --name me --scope admin`.
 
 ### 3. Cloud models
 
@@ -233,14 +236,15 @@ and `HRAG_LLM__API_KEY`, and the same for `HRAG_EMBEDDING__*`. For Anthropic, se
 | `POST /v1/query` | Grounded answer with citations, or an explicit abstention. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
 | `GET` / `DELETE /v1/documents/{doc_id}` | Inspect or remove a document and all of its chunks. |
-| `GET /healthz`, `GET /readyz` | Liveness, and readiness (the store answers). |
+| `GET /healthz`, `GET /readyz` | Liveness, and readiness (the store answers). No key needed. |
 
 ```bash
 curl -s localhost:8000/v1/query -H 'content-type: application/json' \
   -d '{"question": "What does error ORB-4012 mean?"}' | jq '.answer'
 ```
 
-This is the actual output with the offline fakes (`HRAG_*__KIND=fake`) over `evals/corpus/orbitra`:
+With auth on, add `-H "Authorization: Bearer $HRAG_KEY"`. This is the actual output
+with the offline fakes (`HRAG_*__KIND=fake`) over `evals/corpus/orbitra`:
 
 ```json
 {
@@ -270,6 +274,38 @@ The full response also carries:
 Errors use one JSON shape `{request_id, error, detail}`. A model outage returns 503
 `upstream_model_unavailable`. Internal details such as upstream URLs and SQL errors are logged
 and never returned.
+
+### Authentication and rate limits
+
+With `HRAG_AUTH__ENABLED=true` (the docker-compose default), every `/v1` route needs an API
+key in `Authorization: Bearer <key>` or `X-API-Key`. Health checks stay open for probes.
+
+| Scope | Routes |
+|---|---|
+| `query` | `POST /v1/query`, `POST /v1/retrieve`, `GET /v1/documents/{id}` |
+| `ingest` | `POST /v1/ingest`, `DELETE /v1/documents/{id}` |
+| `admin` | everything |
+
+```bash
+hybrid-rag keys create --name web-app --scope query            # prints the key once
+hybrid-rag keys create --name ci --scope ingest --rate-limit 600
+hybrid-rag keys list                                           # names, prefixes, last use; never keys
+hybrid-rag keys revoke 1a2b3c4d                                # by prefix or key_id; takes effect at once
+hybrid-rag keys static --name edge --scope query               # a key for HRAG_AUTH__STATIC_KEYS (no database)
+```
+
+Keys look like `hrag_1a2b3c4d_…`. The 8-character prefix is a public handle, used in logs and
+in `keys list`. Only a SHA-256 of the key is stored, and keys are compared in constant time.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | No key, a malformed or unknown key, or a revoked key. Sent with `WWW-Authenticate: Bearer`. |
+| 403 | `forbidden` | The key is valid but lacks the route's scope. |
+| 429 | `rate_limited` | The key is over its rate. `Retry-After` says when to try again. |
+
+Each key has a token bucket: `HRAG_AUTH__REQUESTS_PER_MINUTE` (default 60), which a key can
+override, with bursts of up to `HRAG_AUTH__BURST` (default 20). Successful responses carry
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 
 ---
 
@@ -658,6 +694,9 @@ that matter most:
 | `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
+| `HRAG_AUTH__ENABLED` | `false` | `true` requires an API key on every `/v1` route (docker-compose sets it). |
+| `HRAG_AUTH__REQUESTS_PER_MINUTE` / `BURST` | 60 / 20 | Per-key token bucket, per API replica. A key can override the rate. |
+| `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
 | `HRAG_CHUNKING__TOKENIZER` | `cl100k_base` | `regex` is exact and offline. tiktoken downloads its BPE file on first use, so bake it into images via `TIKTOKEN_CACHE_DIR`. |
 
@@ -692,7 +731,8 @@ Logs are one JSON object per line on stdout, and every event during a request ca
  "level": "info", "timestamp": "2026-11-29T13:33:48.512Z"}
 ```
 
-Other events include `http.request` (method, path, status, duration), `ingest.completed`,
+Other events include `http.request` (method, path, status, duration, and the calling
+key's name and prefix), `auth.rejected` (401, 403 and 429), `ingest.completed`,
 `retrieve.completed`, `upstream.provider_error` and `app.started` (which models are wired).
 Useful alerts: the abstention-reason mix, `verification.clean == false` (how often the model
 needs repair), a non-empty `degraded` list, and per-stage p95.
@@ -718,6 +758,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
+| Auth | Key format, hashing and constant-time match; scopes per route, with `admin` implying all; 401 for missing, malformed, unknown, tampered and revoked keys; 403 for a missing scope; 429 with `Retry-After` and per-key buckets that refill; `X-API-Key` alternative; logs name the key but never contain it; last use recorded at most once a minute; Postgres key table, check constraints, and the `keys` CLI. |
 | Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
 
@@ -756,6 +797,9 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
 - **Evals reuse the API's wiring.** The runner builds the same `Container`, so what is measured
   is what is served. Retrieval is scored at depth `max(k)`, while the prompt stays capped by
   `max_context_chunks`.
+- **Fast hashes for API keys.** Keys carry 256 random bits, so there is nothing to
+  brute-force and a slow password hash would only add latency to every request. Only a
+  SHA-256 is stored, and the 8-character prefix makes lookup a single indexed read.
 - **Evaluate the evaluator.** An LLM judge is itself a model with failure modes, so it comes
   from a different family than the generators, and it is scored against labelled claims
   before its numbers are trusted. Every judge input change was re-scored, and every changed
@@ -766,7 +810,10 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
 
 ## Limitations and roadmap
 
-- No authentication or rate limiting. Put the service behind your gateway.
+- Rate limits are kept per API replica. With N replicas, a key can make up to N times its
+  rate; a shared limiter (Redis, Postgres) fits behind the `RateLimiter` protocol. Keys do
+  not expire on their own (revoke and recreate to rotate them), and there is no per-tenant
+  data isolation: every key with `query` sees every official document.
 - No streaming responses. Citation verification needs the complete answer; streaming would
   mean verifying incrementally, per sentence.
 - One active embedding space per database. Zero-downtime model migration (dual-write, then a

@@ -9,6 +9,7 @@ from hybrid_rag.api.schemas import (
     RetrieveRequest,
     SourceSnippet,
 )
+from hybrid_rag.api.security import QueryScope
 from hybrid_rag.domain.models import RetrievalQuery, RetrievalResult
 from hybrid_rag.observability.logging import get_logger, query_event
 from hybrid_rag.observability.timing import TraceRecorder
@@ -20,7 +21,9 @@ _ERRORS: dict[int | str, dict[str, object]] = {503: {"model": ErrorResponse}}
 
 
 @router.post("/query", response_model=QueryResponse, responses=_ERRORS)
-async def query(body: QueryRequest, request: Request, c: ContainerDep) -> QueryResponse:
+async def query(
+    body: QueryRequest, request: Request, c: ContainerDep, _: QueryScope
+) -> QueryResponse:
     """Grounded answer with inline ``[doc_id:chunk_id]`` citations, or an explicit abstention."""
     rid = request_id(request)
     outcome = await c.answerer.answer(
@@ -56,7 +59,9 @@ async def query(body: QueryRequest, request: Request, c: ContainerDep) -> QueryR
 
 
 @router.post("/retrieve", response_model=RetrievalResult, responses=_ERRORS)
-async def retrieve(body: RetrieveRequest, request: Request, c: ContainerDep) -> RetrievalResult:
+async def retrieve(
+    body: RetrieveRequest, request: Request, c: ContainerDep, _: QueryScope
+) -> RetrievalResult:
     """Retrieval only (no generation): scored candidates with full ranking lineage."""
     trace = TraceRecorder(request_id=request_id(request))
     result = await c.retriever.retrieve(

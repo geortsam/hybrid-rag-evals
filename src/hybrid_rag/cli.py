@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import typer
 
 from hybrid_rag import _async
+from hybrid_rag.auth.keys import SCOPES, ApiKeyRecord, Scope, generate_key
+from hybrid_rag.auth.store import PostgresKeyStore
 from hybrid_rag.config import Settings
 from hybrid_rag.domain.models import RetrievalQuery
 from hybrid_rag.factory import build_embedder, build_reranker, build_retriever, build_store
@@ -19,6 +21,8 @@ db_app = typer.Typer(no_args_is_help=True)
 app.add_typer(db_app, name="db", help="Database administration.")
 eval_app = typer.Typer(no_args_is_help=True)
 app.add_typer(eval_app, name="eval", help="Evaluation harness.")
+keys_app = typer.Typer(no_args_is_help=True)
+app.add_typer(keys_app, name="keys", help="API keys (stored in Postgres).")
 
 
 @eval_app.command("run")
@@ -191,6 +195,112 @@ def eval_compare(
     if a.settings_fingerprint == b.settings_fingerprint and a.dataset_version == b.dataset_version:
         typer.echo("note: identical settings and dataset - deltas reflect code changes only")
     typer.echo(compare_markdown(a, b))
+
+
+def _scopes(values: list[str]) -> tuple[Scope, ...]:
+    bad = sorted(set(values) - set(SCOPES))
+    if bad or not values:
+        raise typer.BadParameter(f"scopes must be some of {', '.join(SCOPES)}")
+    return tuple(cast("Scope", v) for v in values)
+
+
+def _key_json(record: ApiKeyRecord) -> str:
+    return record.model_dump_json(exclude={"key_sha256"})
+
+
+async def _key_store() -> PostgresKeyStore:
+    s = Settings()
+    if s.store.backend != "postgres":
+        typer.secho(
+            "keys are stored in Postgres: set HRAG_STORE__BACKEND=postgres "
+            "(or use `hybrid-rag keys static` for a key configured by hash)",
+            err=True,
+            fg="red",
+        )
+        raise typer.Exit(code=2)
+    return await PostgresKeyStore.connect(s.database.url, max_size=1)
+
+
+@keys_app.command("create")
+def keys_create(
+    name: Annotated[str, typer.Option(help="Who or what uses the key, e.g. ci-ingest.")],
+    scope: Annotated[list[str], typer.Option(help="query | ingest | admin (repeatable)")],
+    rate_limit: Annotated[
+        int | None, typer.Option(min=1, help="Requests per minute (default: server)")
+    ] = None,
+) -> None:
+    """Create a key. The key is printed once; only its hash is stored."""
+    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit)
+
+    async def run() -> None:
+        store = await _key_store()
+        try:
+            await store.create(new.record)
+        finally:
+            await store.close()
+
+    _async.run(run())
+    typer.echo(json.dumps({"key": new.key, **json.loads(_key_json(new.record))}))
+    typer.secho("store the key now: it cannot be shown again", err=True, fg="yellow")
+
+
+@keys_app.command("list")
+def keys_list() -> None:
+    """List keys (never the keys themselves): one JSON object per line."""
+
+    async def run() -> list[ApiKeyRecord]:
+        store = await _key_store()
+        try:
+            return await store.list()
+        finally:
+            await store.close()
+
+    for record in _async.run(run()):
+        typer.echo(_key_json(record))
+
+
+@keys_app.command("revoke")
+def keys_revoke(
+    key: Annotated[str, typer.Argument(help="The key_id or the 8-character prefix.")],
+) -> None:
+    """Revoke a key immediately. Revoked keys stay listed for audit."""
+
+    async def run() -> ApiKeyRecord | None:
+        store = await _key_store()
+        try:
+            return await store.revoke(key)
+        finally:
+            await store.close()
+
+    record = _async.run(run())
+    if record is None:
+        typer.secho(f"no key matches {key!r}", err=True, fg="red")
+        raise typer.Exit(code=1)
+    typer.echo(_key_json(record))
+
+
+@keys_app.command("static")
+def keys_static(
+    name: Annotated[str, typer.Option()],
+    scope: Annotated[list[str], typer.Option(help="query | ingest | admin (repeatable)")],
+    rate_limit: Annotated[int | None, typer.Option(min=1)] = None,
+) -> None:
+    """Generate a key for HRAG_AUTH__STATIC_KEYS (no database needed). Prints the key once
+    and the settings entry, which holds only its hash."""
+    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit)
+    entry = {
+        "name": new.record.name,
+        "prefix": new.record.prefix,
+        "key_sha256": new.record.key_sha256,
+        "scopes": list(new.record.scopes),
+        **({"rate_limit_per_minute": rate_limit} if rate_limit else {}),
+    }
+    typer.echo(json.dumps({"key": new.key, "static_key": entry}))
+    typer.secho(
+        "add static_key to the HRAG_AUTH__STATIC_KEYS JSON list; store the key now",
+        err=True,
+        fg="yellow",
+    )
 
 
 @db_app.command("migrate")

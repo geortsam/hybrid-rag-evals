@@ -132,6 +132,35 @@ class AbstentionSettings(_Section):
     )
 
 
+class StaticKey(_Section):
+    """A key configured by hash, for deployments without a key table (or as a break-glass)."""
+
+    name: str = Field(min_length=1)
+    key_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    prefix: Annotated[str, Field(pattern=r"^[0-9a-f]{8}$")]
+    scopes: tuple[Literal["query", "ingest", "admin"], ...] = Field(min_length=1)
+    rate_limit_per_minute: Annotated[int, Field(ge=1)] | None = None
+
+
+class AuthSettings(_Section):
+    enabled: bool = Field(
+        default=False,
+        description="Require an API key on every /v1 route (health checks stay open). Off by "
+        "default for local development; docker-compose turns it on.",
+    )
+    static_keys: tuple[StaticKey, ...] = Field(
+        default=(),
+        description="Keys by hash, as JSON (`hybrid-rag keys static` prints one). Useful without "
+        "a database; with Postgres, keys normally live in the api_keys table.",
+    )
+    requests_per_minute: Annotated[int, Field(ge=1)] = Field(
+        default=60, description="Default per-key rate; a key record can override it."
+    )
+    burst: Annotated[int, Field(ge=1)] = Field(
+        default=20, description="Requests a key may make back to back before being limited."
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="HRAG_",
@@ -162,3 +191,4 @@ class Settings(BaseSettings):
     abstention: AbstentionSettings = AbstentionSettings()
     generation: GenerationSettings = GenerationSettings()
     chunking: ChunkingConfig = ChunkingConfig()
+    auth: AuthSettings = AuthSettings()

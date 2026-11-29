@@ -15,6 +15,9 @@ x-app-env: &app-env
   environment:
     HRAG_DATABASE__URL: postgresql://rag:rag@db:5432/rag
     HRAG_STORE__BACKEND: postgres
+    # Every /v1 route needs an API key. Create one after `docker compose up`:
+    #   docker compose run --rm migrate hybrid-rag keys create --name me --scope admin
+    HRAG_AUTH__ENABLED: "true"
 
 services:
   db:
