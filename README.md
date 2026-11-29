@@ -8,6 +8,9 @@ A retrieval-augmented generation service that **only answers what its documents 
   Reciprocal Rank Fusion and reranked by a cross-encoder.
 - **Strict inline citations** in the form `[doc_id:chunk_id]`. Each one is checked against the
   passages the model was actually shown; unsupported sentences and invented ids are removed.
+- **Background ingestion**: a Postgres job queue (`FOR UPDATE SKIP LOCKED`) with leases,
+  retries with backoff, a dead-letter list and any number of workers. `?wait=true` keeps
+  synchronous ingestion for small batches.
 - **API keys with scopes and per-key rate limits**: keys are hashed at rest, managed from
   the CLI, and answer 401, 403 or 429 with `Retry-After`.
 - **Source trust tiers**: documents are tagged `official` or `community` at ingest. Answers
@@ -28,8 +31,8 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 303 tests (283 offline in about 11 s,
-plus 20 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 334 tests (303 offline in about 10 s,
+plus 31 against a real Postgres).
 
 ---
 
@@ -56,7 +59,7 @@ plus 20 against a real Postgres).
 flowchart LR
     subgraph API["FastAPI (api/)"]
         MW["RequestContext middleware<br/>request id · access log"]
-        R1["POST /v1/ingest"]
+        R1["POST /v1/ingest<br/>(202 + job)"]
         R2["POST /v1/query"]
         R3["POST /v1/retrieve"]
     end
@@ -86,7 +89,7 @@ flowchart LR
     end
 
     MW --> R1 & R2 & R3
-    R1 --> ING --> STORE
+    R1 --> JQ[("ingest_jobs<br/>queue")] --> WK["worker(s)<br/>SKIP LOCKED · lease"] --> ING --> STORE
     R2 --> RET
     R3 --> RET
     RET <--> STORE
@@ -160,7 +163,9 @@ src/hybrid_rag/
 ├── generation/              prompt assembly · abstention gate · citation verifier · answerer · fake LLMs
 ├── providers/               embedding / rerank / chat protocols + OpenAI-compat, Anthropic, cross-encoder
 ├── observability/           structlog JSON logging · per-stage timing · provider-reported or table cost
-├── api/                     app factory · DI container · middleware · error mapping · routes
+├── api/                     app factory · DI container · middleware · auth · error mapping · routes
+├── auth/                    API keys (hashed) · key stores · per-key token-bucket limiter
+├── jobs/                    ingest job queue (memory · Postgres SKIP LOCKED) · worker with leases and retries
 └── evals/                   dataset integrity · metrics · groundedness · cassettes · runner · reports
 evals/
 ├── corpus/orbitra/          v1: 9 docs about a fictional SaaS product
@@ -169,7 +174,7 @@ evals/
 ├── configs/                 offline.yaml · offline-v2.yaml (CI gates) · openrouter-*.yaml · local-ollama.yaml
 ├── cassettes/               recorded real-model responses (replay = free, offline, exact)
 └── baselines/               reference reports: offline (v1) · v1/ (retired) · v2/ (current)
-migrations/                  0001 schema, HNSW + BM25 indexes, pinned embedding space · 0002 trust tiers
+migrations/                  0001 schema, HNSW + BM25, pinned embedding space · 0002 trust · 0003 keys · 0004 jobs
 tests/                       unit/ · contract/ (shared store behaviour) · integration/ · pg/
 ```
 
@@ -182,7 +187,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 283 tests, offline, ~11 s
+pytest                                              # 303 tests, offline, ~10 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -232,7 +237,8 @@ and `HRAG_LLM__API_KEY`, and the same for `HRAG_EMBEDDING__*`. For Anthropic, se
 
 | Method & path | Purpose |
 |---|---|
-| `POST /v1/ingest` | Upsert up to 256 documents. Idempotent: unchanged documents are skipped without re-embedding. |
+| `POST /v1/ingest` | Queue up to 256 documents: **202** with a job. `?wait=true` ingests within the request (200). Idempotent: unchanged documents are skipped without re-embedding. |
+| `GET /v1/jobs/{job_id}`, `GET /v1/jobs?status=` | An ingest job's status and per-document outcomes; recent jobs, `status=failed` being the dead-letter list. |
 | `POST /v1/query` | Grounded answer with citations, or an explicit abstention. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
 | `GET` / `DELETE /v1/documents/{doc_id}` | Inspect or remove a document and all of its chunks. |
@@ -275,6 +281,48 @@ Errors use one JSON shape `{request_id, error, detail}`. A model outage returns 
 `upstream_model_unavailable`. Internal details such as upstream URLs and SQL errors are logged
 and never returned.
 
+### Ingestion jobs
+
+`POST /v1/ingest` puts the batch on a durable queue and returns **202** with a job:
+
+```bash
+curl -s localhost:8000/v1/ingest -H "Authorization: Bearer $HRAG_KEY" \
+  -H 'content-type: application/json' -d @docs.json            # {"job_id": "...", "status": "queued", "status_url": "/v1/jobs/..."}
+curl -s localhost:8000/v1/jobs/$JOB -H "Authorization: Bearer $HRAG_KEY"   # queued → running → succeeded, with per-document outcomes
+```
+
+`?wait=true` ingests within the request and returns the outcomes directly (200), which is
+convenient for small batches and scripts.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: POST /v1/ingest
+    queued --> running: worker claims (lease)
+    running --> succeeded: pipeline done
+    running --> queued: temporary error · backoff 2 s, 4 s, 8 s … (max 300 s)
+    running --> failed: bad input, or attempts used up
+    running --> running: lease expired · another worker takes over
+    failed --> queued: hybrid-rag jobs retry
+```
+
+- **Claims never collide.** Workers claim with `FOR UPDATE SKIP LOCKED`, so any number of
+  them can poll the same table. Scale with `docker compose up -d --scale worker=3`.
+- **Crashes are recovered by leases.** A worker holds a lease (`HRAG_INGEST__LEASE_S`) and
+  renews it every third of that time while it works. If the worker dies, the lease runs out and
+  another worker takes the job. Every claim counts as an attempt, so a job that kills its worker
+  every time still ends up failed instead of looping forever. Re-running a batch is safe,
+  because unchanged documents are skipped by fingerprint.
+- **Retries are for errors that can pass.** An embedding or database outage is retried with
+  exponential backoff and jitter, up to `HRAG_INGEST__MAX_ATTEMPTS`. Bad input (`IngestError`)
+  fails at once.
+- **Failed jobs are a dead-letter list.** They stay in the table with their last error:
+  `GET /v1/jobs?status=failed` or `hybrid-rag jobs list --status failed`, then
+  `hybrid-rag jobs retry <id>` re-queues one with fresh attempts.
+- **Where workers run.** By default a worker runs inside the API process
+  (`HRAG_INGEST__API_WORKER=true`), so a single process, or the in-memory store, needs nothing
+  else. docker-compose turns that off and runs a dedicated `worker` service (`hybrid-rag
+  worker`). `/readyz` reports the queue depth and the age of the oldest waiting job.
+
 ### Authentication and rate limits
 
 With `HRAG_AUTH__ENABLED=true` (the docker-compose default), every `/v1` route needs an API
@@ -283,7 +331,7 @@ key in `Authorization: Bearer <key>` or `X-API-Key`. Health checks stay open for
 | Scope | Routes |
 |---|---|
 | `query` | `POST /v1/query`, `POST /v1/retrieve`, `GET /v1/documents/{id}` |
-| `ingest` | `POST /v1/ingest`, `DELETE /v1/documents/{id}` |
+| `ingest` | `POST /v1/ingest`, `GET /v1/jobs`, `DELETE /v1/documents/{id}` |
 | `admin` | everything |
 
 ```bash
@@ -694,6 +742,9 @@ that matter most:
 | `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
+| `HRAG_INGEST__API_WORKER` | `true` | Run an ingest worker inside the API process; docker-compose uses a separate `worker` service instead. |
+| `HRAG_INGEST__MAX_ATTEMPTS` / `LEASE_S` | 5 / 120 | Attempts before a job is dead-lettered; a worker's lease, renewed every third of it. |
+| `HRAG_INGEST__RETRY_BASE_S` / `RETRY_MAX_S` | 2 / 300 | Exponential backoff between attempts, with jitter. |
 | `HRAG_AUTH__ENABLED` | `false` | `true` requires an API key on every `/v1` route (docker-compose sets it). |
 | `HRAG_AUTH__REQUESTS_PER_MINUTE` / `BURST` | 60 / 20 | Per-key token bucket, per API replica. A key can override the rate. |
 | `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. |
@@ -732,7 +783,8 @@ Logs are one JSON object per line on stdout, and every event during a request ca
 ```
 
 Other events include `http.request` (method, path, status, duration, and the calling
-key's name and prefix), `auth.rejected` (401, 403 and 429), `ingest.completed`,
+key's name and prefix), `auth.rejected` (401, 403 and 429), `job.enqueued`, `job.started`,
+`job.succeeded`, `job.retry_scheduled`, `job.failed` and `job.lease_lost`, `ingest.completed`,
 `retrieve.completed`, `upstream.provider_error` and `app.started` (which models are wired).
 Useful alerts: the abstention-reason mix, `verification.clean == false` (how often the model
 needs repair), a non-empty `degraded` list, and per-stage p95.
@@ -758,6 +810,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
+| Jobs | One **contract suite** for both queues: FIFO, exclusive concurrent claims, owner-only completion, backoff before retry, dead-letter and manual retry, takeover after an expired lease, failure when the last lease expires, stats. Worker: outcomes, retry after a provider outage, no retry for bad input, attempts running out, the heartbeat keeping a lease through slow work, the run loop. API: 202 → poll → succeeded, `wait=true`, queue depth in `/readyz`, scopes and `submitted_by`, and the in-process worker under the real lifespan. Postgres: ten workers on six jobs, the lease check constraint, `worker --once` and `jobs` commands. |
 | Auth | Key format, hashing and constant-time match; scopes per route, with `admin` implying all; 401 for missing, malformed, unknown, tampered and revoked keys; 403 for a missing scope; 429 with `Retry-After` and per-key buckets that refill; `X-API-Key` alternative; logs name the key but never contain it; last use recorded at most once a minute; Postgres key table, check constraints, and the `keys` CLI. |
 | Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
@@ -818,7 +871,9 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
   mean verifying incrementally, per sentence.
 - One active embedding space per database. Zero-downtime model migration (dual-write, then a
   switch) is not built yet.
-- Ingestion is synchronous per request. For large corpora, move it to a queue.
+- Ingest jobs carry their documents in the queue row, so very large batches load the
+  database; there are no job priorities, and progress is reported per job, not per
+  document.
 - Trust is a per-document label set at ingest; nothing classifies pages automatically. With
   `include_community` on, an 8B model still repeats a planted claim (1 of 3 cases), so the
   opt-in suits browsing-style use, not answers users will act on.

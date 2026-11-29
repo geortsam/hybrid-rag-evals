@@ -18,6 +18,8 @@ x-app-env: &app-env
     # Every /v1 route needs an API key. Create one after `docker compose up`:
     #   docker compose run --rm migrate hybrid-rag keys create --name me --scope admin
     HRAG_AUTH__ENABLED: "true"
+    # Ingest jobs are drained by the worker service, not inside the API process.
+    HRAG_INGEST__API_WORKER: "false"
 
 services:
   db:
@@ -45,6 +47,16 @@ services:
     depends_on:
       db: { condition: service_healthy }
     restart: "no"
+
+  # Drains the ingest queue. Scale with `docker compose up -d --scale worker=3`: workers claim
+  # jobs with FOR UPDATE SKIP LOCKED, so they never take the same one.
+  worker:
+    <<: *app-env
+    build: .
+    command: ["hybrid-rag", "worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
 
   api:
     <<: *app-env

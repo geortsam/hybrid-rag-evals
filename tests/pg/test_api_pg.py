@@ -34,9 +34,9 @@ async def test_ingest_query_delete_on_postgres(pg_store: PostgresChunkStore) -> 
     transport = httpx.ASGITransport(app=create_app(container=container))
     async with httpx.AsyncClient(transport=transport, base_url="http://pg") as client:
         docs = [d.model_dump(mode="json") for d in CORPUS]
-        r = await client.post("/v1/ingest", json={"documents": docs})
+        r = await client.post("/v1/ingest?wait=true", json={"documents": docs})
         assert {d["status"] for d in r.json()["documents"]} == {"created"}
-        r = await client.post("/v1/ingest", json={"documents": docs})
+        r = await client.post("/v1/ingest?wait=true", json={"documents": docs})
         assert {d["status"] for d in r.json()["documents"]} == {"unchanged"}
 
         q = {"question": "What does error E-4012 mean?"}
