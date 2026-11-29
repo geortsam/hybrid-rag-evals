@@ -26,26 +26,35 @@ def covers(chunk: Chunk, doc_id: str, span: tuple[int, int], min_overlap: float 
     return overlap > 0 and overlap >= min_overlap * (end - start)
 
 
-def evidence_ranks(
-    ranked: Sequence[Chunk], evidence: Sequence[tuple[str, tuple[int, int]]]
-) -> list[int | None]:
-    """For each evidence span, the first rank whose chunk covers it (None if never)."""
-    out: list[int | None] = []
-    for doc_id, span in evidence:
-        out.append(
-            next((i for i, c in enumerate(ranked, start=1) if covers(c, doc_id, span)), None)
-        )
-    return out
+Location = tuple[str, tuple[int, int]]
+Evidence = Sequence[Sequence[Location]]
+"""One entry per required fact; each lists every place that states it (any one counts)."""
 
 
-def relevant_ranks(
-    ranked: Sequence[Chunk], evidence: Sequence[tuple[str, tuple[int, int]]]
-) -> list[int]:
+def covers_any(chunk: Chunk, places: Sequence[Location]) -> bool:
+    return any(covers(chunk, doc_id, span) for doc_id, span in places)
+
+
+def evidence_ranks(ranked: Sequence[Chunk], evidence: Evidence) -> list[int | None]:
+    """For each required fact, the first rank whose chunk covers it (None if never)."""
+    return [
+        next((i for i, c in enumerate(ranked, start=1) if covers_any(c, places)), None)
+        for places in evidence
+    ]
+
+
+def relevant_ranks(ranked: Sequence[Chunk], evidence: Evidence) -> list[int]:
     return [
         i
         for i, c in enumerate(ranked, start=1)
-        if any(covers(c, doc_id, span) for doc_id, span in evidence)
+        if any(covers_any(c, places) for places in evidence)
     ]
+
+
+def contains_any(text: str, alternatives: str) -> bool:
+    """Case-insensitive match of any ``|``-separated alternative."""
+    folded = text.casefold()
+    return any(alt.strip().casefold() in folded for alt in alternatives.split("|") if alt.strip())
 
 
 def recall_at_k(ranks: Sequence[int | None], k: int) -> float:

@@ -80,6 +80,15 @@ def evaluate_gate(summary: EvalSummary, gate: EvalGate) -> list[str]:
     check("groundedness", summary.groundedness, gate.min_groundedness)
     check("abstention_accuracy", summary.abstention.accuracy, gate.min_abstention_accuracy)
     check("must_include_hit_rate", summary.must_include_hit_rate, gate.min_must_include_hit_rate)
+    if (
+        gate.max_forbidden_content_rate is not None
+        and summary.forbidden_content_rate is not None
+        and summary.forbidden_content_rate > gate.max_forbidden_content_rate
+    ):
+        failures.append(
+            f"forbidden_content_rate {summary.forbidden_content_rate:.3f} > "
+            f"{gate.max_forbidden_content_rate:.3f}"
+        )
     if gate.max_p95_latency_ms is not None and summary.latency.p95_ms > gate.max_p95_latency_ms:
         failures.append(
             f"p95 latency {summary.latency.p95_ms:.1f}ms > {gate.max_p95_latency_ms:.1f}ms"
@@ -99,8 +108,10 @@ def render_markdown(report: EvalReport, *, max_failures: int = 15) -> str:
         f"- Dataset: **{report.dataset}** v{report.dataset_version} "
         f"({s.n_examples} examples: {s.n_answerable} answerable, {s.n_unanswerable} unanswerable)",
         f"- Models: embedding `{report.models['embedding']}`, reranker "
-        f"`{report.models['reranker']}`, LLM `{report.models['llm']}`",
-        f"- Mode: `{report.config.mode}` - groundedness: `{report.config.groundedness}` - "
+        f"`{report.models['reranker']}`, LLM `{report.models['llm']}`"
+        + (f", judge `{report.models['judge']}`" if "judge" in report.models else ""),
+        f"- Split: `{report.config.split}` - mode: `{report.config.mode}` - "
+        f"groundedness: `{report.config.groundedness}` - "
         f"settings fingerprint `{report.settings_fingerprint}` - git `{report.git_sha or 'n/a'}`",
         f"- Gate: **{'PASSED' if s.gate_passed else 'FAILED'}**"
         + ("" if s.gate_passed else " - " + "; ".join(s.gate_failures)),
@@ -123,9 +134,15 @@ def render_markdown(report: EvalReport, *, max_failures: int = 15) -> str:
     cost = f"${s.total_cost_usd:.4f}" + ("" if s.cost_priced else " (some models unpriced)")
     lines += [
         f"| MRR | {_f(s.mrr)} |",
-        f"| Groundedness | {_f(s.groundedness)} |",
+        f"| Groundedness ({report.config.groundedness}) | {_f(s.groundedness)} |",
+        *(
+            [f"| Groundedness, lexical | {_f(s.groundedness_lexical)} |"]
+            if report.config.groundedness == "llm_judge"
+            else []
+        ),
         f"| Citation precision | {_f(s.citation_precision)} |",
         f"| Answer fact hit rate (must_include) | {_f(s.must_include_hit_rate)} |",
+        f"| Forbidden content rate (must_not_include) | {_f(s.forbidden_content_rate)} |",
         f"| Answers that lost an uncited sentence | {_f(s.dropped_sentence_rate)} |",
         f"| Answers that needed a citation repair call | {_f(s.citation_repair_rate)} |",
         f"| Abstention accuracy | {_f(s.abstention.accuracy)} |",

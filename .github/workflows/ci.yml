@@ -54,6 +54,8 @@ jobs:
       - run: pip install -e .
       - name: Run golden dataset (fails the job if the gate fails)
         run: hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml --out evals/reports
+      - name: Run golden dataset v2, test split (fails the job if the gate fails)
+        run: hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml --out evals/reports
       - name: Publish report
         if: always()
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" || true

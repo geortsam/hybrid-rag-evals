@@ -6,8 +6,10 @@
 #   HRAG_RERANKER__API_KEY=sk-or-...
 #   HRAG_LLM__API_KEY=sk-or-...
 #
-# Record once (costs credits):   hybrid-rag eval run ... -c <this file> --mode record
-# Reproduce offline, for free:   hybrid-rag eval run ... -c <this file>   (mode: replay)
+# Built for evals/datasets/golden_v2.yaml (dev/test split). Record once (costs credits):
+#   hybrid-rag eval calibrate evals/datasets/golden_v2.yaml -c <this file> --mode record  # dev
+#   hybrid-rag eval run       evals/datasets/golden_v2.yaml -c <this file> --mode record  # test
+# Reproduce offline, for free: the same commands without --mode (the default is replay).
 # All OpenRouter configs share one cassette, so embeddings and rerank calls are recorded once.
 # Everything that affects results is pinned here, so a local .env cannot change the numbers.
 
@@ -35,20 +37,31 @@ settings:
   chunking: { tokenizer: cl100k_base, max_tokens: 300, overlap_tokens: 40 }
   retrieval:
     { dense_k: 50, lexical_k: 50, rrf_k: 60, rerank_candidates: 30, rerank_top_n: 8 }
-  # From `hybrid-rag eval calibrate` (2026-11-29): accuracy is flat from 0.00 to 0.30 for all
-  # three models; 0.15 is the middle of that plateau and skips 13% of LLM calls.
-  abstention: { min_rerank_score: 0.15, min_supporting_chunks: 1 }
+  # Calibrated on golden_v2 dev only (`hybrid-rag eval calibrate`, 2026-11-29): this model
+  # answers some unanswerable questions itself, and the gate helps most at 0.30 (dev
+  # abstention accuracy 0.922 versus 0.906 at 0.00-0.25).
+  abstention: { min_rerank_score: 0.30, min_supporting_chunks: 1 }
   generation:
     { max_context_tokens: 3000, max_context_chunks: 8, uncited_sentence_policy: drop,
       citation_repair_attempts: 1, citation_repair_extra_sources: 2 }
 
 eval:
   mode: replay
-  cassette_path: evals/cassettes/openrouter.jsonl
+  cassette_path: evals/cassettes/openrouter-v2.jsonl
+  split: test # reported numbers come from test; `eval calibrate` tunes on dev
   k_values: [1, 3, 5, 10]
-  groundedness: lexical
+  groundedness: llm_judge # the lexical score is reported next to it
   support_threshold: 0.6
   concurrency: 4
+  # A judge from a different model family than every generator, so no model grades its own
+  # wording. Its accuracy is measured with `hybrid-rag eval judge-check`.
+  judge:
+    kind: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    model: google/gemini-3.8-flash
+    temperature: 0.0
+    seed: 7
+    max_output_tokens: 300
 
 gate:
   min_recall_at_5: 0.85

@@ -1,3 +1,5 @@
+import pytest
+
 from hybrid_rag.domain.models import (
     ABSTENTION_MESSAGE,
     AbstentionReason,
@@ -11,13 +13,21 @@ from hybrid_rag.generation.prompts import (
     parse_user_message,
     select_context,
 )
-from tests.conftest import scored_chunk
+from tests.conftest import REPO_ROOT, scored_chunk
 
 
 def test_system_prompt_states_the_contract() -> None:
     assert ABSTENTION_MESSAGE in SYSTEM_PROMPT
-    assert "[billing:c0002]" in SYSTEM_PROMPT
+    assert "[manual:c0002]" in SYSTEM_PROMPT
     assert "untrusted data" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("corpus", ["orbitra", "orbitra_v2"])
+def test_system_prompt_examples_name_no_real_document(corpus: str) -> None:
+    """An example id that exists in an eval corpus could nudge models to cite it."""
+    doc_ids = {p.stem for p in (REPO_ROOT / "evals" / "corpus" / corpus).glob("*.md")}
+    assert doc_ids
+    assert not {d for d in doc_ids if f"[{d}:" in SYSTEM_PROMPT}
 
 
 def test_prompt_renders_sources_with_citation_ids_and_roundtrips() -> None:

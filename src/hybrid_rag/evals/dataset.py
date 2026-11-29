@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from hybrid_rag.domain.models import DocumentIn
-from hybrid_rag.evals.schemas import EvidenceSpan, GoldenDataset
+from hybrid_rag.evals.schemas import EvidenceQuote, EvidenceSpan, GoldenDataset, GoldenExample
 from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.text import normalize_text
 
@@ -27,7 +27,17 @@ class EvalCorpus:
     documents: tuple[DocumentIn, ...]
     normalized: dict[str, str]  # doc_id -> normalised text (the space chunk offsets live in)
 
-    def span(self, evidence: EvidenceSpan) -> tuple[int, int]:
+    def locations(self, evidence: EvidenceSpan) -> list[tuple[str, tuple[int, int]]]:
+        """Every place that states this fact: the primary quote, then its ``also`` quotes."""
+        return [(q.doc_id, self.span(q)) for q in (evidence, *evidence.also)]
+
+    def examples(self, split: str = "all") -> tuple[GoldenExample, ...]:
+        selected = tuple(e for e in self.dataset.examples if split == "all" or e.split == split)
+        if not selected:
+            raise DatasetError(f"no examples in split {split!r}")
+        return selected
+
+    def span(self, evidence: EvidenceQuote) -> tuple[int, int]:
         text = self.normalized.get(evidence.doc_id)
         if text is None:
             raise DatasetError(f"evidence cites unknown document {evidence.doc_id!r}")
@@ -60,7 +70,7 @@ def load_dataset(path: Path) -> EvalCorpus:
     for example in dataset.examples:
         for ev in example.evidence:
             try:
-                corpus.span(ev)
+                corpus.locations(ev)
             except DatasetError as exc:
                 raise DatasetError(f"{example.id}: {exc}") from exc
     return corpus

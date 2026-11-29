@@ -16,6 +16,7 @@ models:
   anthropic/claude-sonnet-5.5: { input_per_mtok: 2.0, output_per_mtok: 10.0 }
   anthropic/claude-haiku-5.5: { input_per_mtok: 0.10, output_per_mtok: 0.50 }
   meta-llama/llama-3.1-8b-instruct: { input_per_mtok: 0.05, output_per_mtok: 0.08 }
+  google/gemini-3.8-flash: { input_per_mtok: 0.825, output_per_mtok: 4.125 } # eval judge
   # Rerank is billed per search unit (one query + up to 100 documents), not per token.
   # 0.002 is the cost OpenRouter reported for one search unit on 2026-11-29. OpenRouter also
   # reports each call's exact cost, which is used instead of this table whenever present.

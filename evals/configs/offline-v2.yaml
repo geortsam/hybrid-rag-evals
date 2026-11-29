@@ -1,0 +1,29 @@
+# Deterministic, network-free evaluation: hashing embedder, lexical-overlap reranker and an
+# extractive "LLM". This is a regression gate for the pipeline's own logic (chunking,
+# fusion, gating, citation verification, metrics) - NOT a benchmark of model quality.
+# CI runs it on every change against golden v2 (test split); thresholds sit just below the
+# baseline in evals/baselines/v2/offline.md. offline.yaml does the same for golden v1.
+
+settings:
+  store: { backend: memory }
+  embedding: { kind: fake, model: fake-hashing, dimensions: 256 }
+  reranker: { kind: fake }
+  llm: { kind: fake, model: fake-extractive }
+  chunking: { tokenizer: regex, max_tokens: 200, overlap_tokens: 30 }
+  abstention: { min_rerank_score: 0.5 }
+
+eval:
+  mode: live
+  k_values: [1, 3, 5, 10]
+  groundedness: lexical
+  support_threshold: 0.6
+  concurrency: 4
+  split: test
+
+gate:
+  min_recall_at_5: 0.90
+  min_mrr: 0.80
+  min_groundedness: 0.95
+  min_abstention_accuracy: 0.55
+  min_must_include_hit_rate: 0.43
+  max_forbidden_content_rate: 0.0

@@ -16,7 +16,7 @@ SYSTEM_PROMPT = f"""You answer questions using ONLY the sources provided in the 
 Rules:
 1. Use only facts stated in the <source> passages. Do not use prior knowledge.
 2. End every sentence with at least one citation naming the source that supports it, written \
-as the source id in square brackets, for example [billing:c0002]. Cite several sources as \
+as the source id in square brackets, for example [manual:c0002]. Cite several sources as \
 [a:c0001][b:c0003].
 3. Only cite ids that appear in the sources. Never invent or modify an id.
 4. If the sources do not contain enough information to answer, reply with exactly:

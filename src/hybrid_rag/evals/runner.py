@@ -17,14 +17,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from hybrid_rag.api.container import Container
-from hybrid_rag.config import Settings
+from hybrid_rag.config import LLMSettings, Settings
 from hybrid_rag.domain.models import Chunk, Stage, TokenUsage
 from hybrid_rag.evals.cassette import Cassette, CassetteEmbedder, CassetteLLM, CassetteReranker
 from hybrid_rag.evals.dataset import EvalCorpus
 from hybrid_rag.evals.groundedness import judge_groundedness, lexical_groundedness
 from hybrid_rag.evals.metrics import (
     abstention_metrics,
-    covers,
+    contains_any,
+    covers_any,
     evidence_ranks,
     mean,
     percentile,
@@ -98,21 +99,35 @@ class Providers:
     reranker: Reranker | None
     llm: LLMProvider
     cassette: Cassette | None = None
+    judge: LLMProvider | None = None
 
     async def aclose(self) -> None:
         """Close network clients (HTTP pools) so nothing is left for the garbage collector."""
-        for component in (self.embedder, self.reranker, self.llm):
+        for component in (self.embedder, self.reranker, self.llm, self.judge):
             closer = getattr(component, "aclose", None)
             if closer is not None:
                 await closer()
 
 
+def judge_settings(settings: Settings, config: EvalConfig) -> LLMSettings | None:
+    """The judge model, inheriting the generator's API key unless it has its own."""
+    if config.groundedness != "llm_judge":
+        return None
+    if config.judge is None:
+        return settings.llm  # self-judging: allowed, but biased towards its own wording
+    if config.judge.api_key is None and settings.llm.api_key is not None:
+        return config.judge.model_copy(update={"api_key": settings.llm.api_key})
+    return config.judge
+
+
 def build_providers(settings: Settings, config: EvalConfig) -> Providers:
+    judging = judge_settings(settings, config)
     if config.mode == "live":
         return Providers(
             build_embedder(settings.embedding),
             build_reranker(settings.reranker),
             build_llm(settings.llm),
+            judge=build_llm(judging) if judging else None,
         )
     cassette = Cassette(Path(config.cassette_path), config.mode)
     live = config.mode == "record"
@@ -133,6 +148,13 @@ def build_providers(settings: Settings, config: EvalConfig) -> Providers:
         ),
         llm=CassetteLLM(llm, cassette, model=llm_model_name(settings.llm)),
         cassette=cassette,
+        judge=(
+            CassetteLLM(
+                build_llm(judging) if live else None, cassette, model=llm_model_name(judging)
+            )
+            if judging
+            else None
+        ),
     )
 
 
@@ -179,36 +201,49 @@ async def _score_example(
         )
 
     ranked: list[Chunk] = [c.chunk for c in outcome.retrieval.candidates]
-    evidence = [(e.doc_id, corpus.span(e)) for e in example.evidence]
+    evidence = [corpus.locations(e) for e in example.evidence]
     ev_ranks = evidence_ranks(ranked, evidence)
     rel = relevant_ranks(ranked, evidence)
     answer = outcome.answer
     context = {c.chunk.key: c.chunk for c in outcome.context}
     passages = {k: c.text for k, c in context.items()}
+    # The judge sees where a passage sits ("Webhooks > Delivery"): a bare paragraph often
+    # never names its subject, and a strict judge then rejects true claims about it.
+    judge_passages = {k: c.contextual_text() for k, c in context.items()}
 
     groundedness: float | None = None
+    lexical: float | None = None
+    method: str | None = None
     if not answer.abstained:
-        if config.groundedness == "llm_judge" and judge is not None:
-            g = await judge_groundedness(answer, passages, judge, config.support_threshold)
-        else:
-            g = lexical_groundedness(answer, passages, config.support_threshold)
-        groundedness = g.score
+        lex = lexical_groundedness(answer, passages, config.support_threshold)
+        g = (
+            await judge_groundedness(
+                answer, judge_passages, judge, config.support_threshold, example.question
+            )
+            if config.groundedness == "llm_judge" and judge is not None
+            else lex
+        )
+        # On an unparseable verdict, fall back to the lexical score on the raw chunk text.
+        score = lex.score if g.method == "lexical_fallback" else g.score
+        groundedness, lexical, method = score, lex.score, g.method
 
     citation_precision: float | None = None
     if example.answerable and not answer.abstained and answer.citations:
         cited = [context[c.key] for c in answer.citations if c.key in context]
-        hits = sum(1 for ch in cited if any(covers(ch, d, s) for d, s in evidence))
+        hits = sum(1 for ch in cited if any(covers_any(ch, places) for places in evidence))
         citation_precision = hits / len(answer.citations)
 
     must_include: float | None = None
     if example.answerable and example.must_include:
-        text = answer.text.casefold()
         must_include = (
             0.0
             if answer.abstained
-            else sum(1 for m in example.must_include if m.casefold() in text)
+            else sum(1 for m in example.must_include if contains_any(answer.text, m))
             / len(example.must_include)
         )
+    forbidden: bool | None = None
+    if example.must_not_include and not answer.abstained:
+        forbidden = any(contains_any(answer.text, m) for m in example.must_not_include)
 
     return _Scored(
         ExampleResult(
@@ -227,8 +262,11 @@ async def _score_example(
             abstention_reason=answer.abstention_reason.value if answer.abstention_reason else None,
             abstention_correct=answer.abstained != example.answerable,
             groundedness=groundedness,
+            groundedness_lexical=lexical,
+            groundedness_method=method,
             citation_precision=citation_precision,
             must_include_hit_rate=must_include,
+            forbidden_content=forbidden,
             dropped_sentences=(
                 outcome.verification.dropped_sentences if outcome.verification else None
             ),
@@ -303,11 +341,18 @@ def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> Eval
         recall_at_k={k: mean(r.recall_at_k[k] for r in answerable) or 0.0 for k in config.k_values},
         mrr=mean(r.reciprocal_rank for r in answerable) or 0.0,
         groundedness=mean(r.groundedness for r in answered if r.groundedness is not None),
+        groundedness_lexical=mean(
+            r.groundedness_lexical for r in answered if r.groundedness_lexical is not None
+        ),
+        judge_fallbacks=sum(1 for r in answered if r.groundedness_method == "lexical_fallback"),
         citation_precision=mean(
             r.citation_precision for r in ok if r.citation_precision is not None
         ),
         must_include_hit_rate=mean(
             r.must_include_hit_rate for r in ok if r.must_include_hit_rate is not None
+        ),
+        forbidden_content_rate=mean(
+            1.0 if r.forbidden_content else 0.0 for r in ok if r.forbidden_content is not None
         ),
         dropped_sentence_rate=mean(
             1.0 if (r.dropped_sentences or 0) > 0 else 0.0 for r in generated
@@ -371,7 +416,7 @@ async def _run(
         pricing=PriceTable.load(settings.pricing_file),
     )
     await container.ingestion.ingest(corpus.documents)
-    judge = providers.llm if config.groundedness == "llm_judge" else None
+    judge = providers.judge if config.groundedness == "llm_judge" else None
 
     slots = asyncio.Semaphore(config.concurrency)
 
@@ -380,7 +425,7 @@ async def _run(
             return await _score_example(example, container, corpus, config, judge)
 
     try:
-        scored = await asyncio.gather(*(one(e) for e in corpus.dataset.examples))
+        scored = await asyncio.gather(*(one(e) for e in corpus.examples(config.split)))
     finally:
         if providers.cassette is not None:
             providers.cassette.save()
@@ -398,6 +443,7 @@ async def _run(
             "embedding": providers.embedder.model,
             "reranker": providers.reranker.name if providers.reranker else "none",
             "llm": providers.llm.model,
+            **({"judge": judge.model} if judge is not None else {}),
         },
         settings_fingerprint=fingerprint,
         summary=summarize(list(scored), config, gate),
