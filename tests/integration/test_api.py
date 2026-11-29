@@ -56,7 +56,7 @@ async def client_for(c: Container) -> httpx.AsyncClient:
 @pytest.fixture
 async def client() -> AsyncIterator[httpx.AsyncClient]:
     async with await client_for(container()) as c:
-        r = await c.post("/v1/ingest", json={"documents": CORPUS_JSON})
+        r = await c.post("/v1/ingest?wait=true", json={"documents": CORPUS_JSON})
         assert r.status_code == 200, r.text
         yield c
 
@@ -68,7 +68,7 @@ async def test_health_and_readiness(client: httpx.AsyncClient) -> None:
 
 
 async def test_ingest_is_idempotent(client: httpx.AsyncClient) -> None:
-    r = await client.post("/v1/ingest", json={"documents": CORPUS_JSON})
+    r = await client.post("/v1/ingest?wait=true", json={"documents": CORPUS_JSON})
     assert {d["status"] for d in r.json()["documents"]} == {"unchanged"}
 
 
@@ -163,7 +163,9 @@ async def test_document_lifecycle(client: httpx.AsyncClient) -> None:
 
 
 async def test_invalid_document_is_a_422(client: httpx.AsyncClient) -> None:
-    r = await client.post("/v1/ingest", json={"documents": [{"title": "t", "text": "\n \n"}]})
+    r = await client.post(
+        "/v1/ingest?wait=true", json={"documents": [{"title": "t", "text": "\n \n"}]}
+    )
     assert r.status_code == 422
     assert r.json()["error"] == "invalid_document"
 
@@ -172,7 +174,7 @@ async def test_model_outage_is_a_503_with_request_id() -> None:
     llm = ScriptedLLM(["unused"])
     llm.fail_with = ProviderError("openai_compatible", "connect to http://10.0.0.5:11434 refused")
     async with await client_for(container(llm)) as c:
-        await c.post("/v1/ingest", json={"documents": CORPUS_JSON})
+        await c.post("/v1/ingest?wait=true", json={"documents": CORPUS_JSON})
         r = await c.post("/v1/query", json={"question": ANSWERABLE})
     assert r.status_code == 503
     body = r.json()
@@ -220,7 +222,7 @@ FORUM = {
 
 async def test_community_documents_are_searchable_but_not_answered_from() -> None:
     async with await client_for(container()) as c:
-        r = await c.post("/v1/ingest", json={"documents": [*CORPUS_JSON, FORUM]})
+        r = await c.post("/v1/ingest?wait=true", json={"documents": [*CORPUS_JSON, FORUM]})
         assert r.status_code == 200, r.text
         retrieved = (await c.post("/v1/retrieve", json={"question": ANSWERABLE})).json()
         assert "forum" in {s["chunk"]["doc_id"] for s in retrieved["candidates"]}

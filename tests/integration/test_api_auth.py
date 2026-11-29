@@ -74,7 +74,7 @@ async def setup() -> AsyncIterator[tuple[httpx.AsyncClient, Keys, InMemoryKeySto
     transport = httpx.ASGITransport(app=create_app(container=container))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         keys = Keys(**{name: k.key for name, k in made.items()})
-        r = await client.post("/v1/ingest", json=DOCS, headers=bearer(keys.admin))
+        r = await client.post("/v1/ingest?wait=true", json=DOCS, headers=bearer(keys.admin))
         assert r.status_code == 200, r.text
         yield client, keys, store, clock
 
@@ -143,14 +143,14 @@ async def test_scopes_gate_routes(
         await client.get("/v1/documents/billing", headers=bearer(keys.reader))
     ).status_code == 200
 
-    denied = await client.post("/v1/ingest", json=DOCS, headers=bearer(keys.reader))
+    denied = await client.post("/v1/ingest?wait=true", json=DOCS, headers=bearer(keys.reader))
     assert denied.status_code == 403 and denied.json()["error"] == "forbidden"
     assert (
         await client.delete("/v1/documents/billing", headers=bearer(keys.reader))
     ).status_code == 403
 
     assert (
-        await client.post("/v1/ingest", json=DOCS, headers=bearer(keys.writer))
+        await client.post("/v1/ingest?wait=true", json=DOCS, headers=bearer(keys.writer))
     ).status_code == 200
     assert (
         await client.post("/v1/query", json=QUESTION, headers=bearer(keys.writer))

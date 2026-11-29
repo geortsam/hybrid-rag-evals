@@ -1,5 +1,6 @@
 """HTTP request/response DTOs. Thin wrappers over domain types; versioned under /v1."""
 
+from datetime import datetime
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -19,6 +20,7 @@ from hybrid_rag.domain.models import (
     ScoredChunk,
     Trust,
 )
+from hybrid_rag.jobs.queue import IngestJob, JobStatus
 
 
 class ApiModel(BaseModel):
@@ -34,6 +36,48 @@ class IngestRequest(ApiModel):
 
 class IngestResponse(ApiModel):
     documents: list[IngestOutcome]
+
+
+class JobView(ApiModel):
+    """An ingest job as clients see it: progress and outcome, not the submitted text."""
+
+    job_id: str
+    status: JobStatus
+    status_url: str
+    document_ids: list[str | None] = Field(description="None where the id is content-derived.")
+    attempts: int
+    max_attempts: int
+    next_attempt_at: datetime | None = Field(
+        default=None, description="When a queued retry becomes due."
+    )
+    result: list[IngestOutcome] | None = None
+    last_error: str | None = None
+    submitted_by: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    finished_at: datetime | None = None
+
+    @classmethod
+    def of(cls, job: IngestJob) -> "JobView":
+        return cls(
+            job_id=job.job_id,
+            status=job.status,
+            status_url=f"/v1/jobs/{job.job_id}",
+            document_ids=[d.doc_id for d in job.documents],
+            attempts=job.attempts,
+            max_attempts=job.max_attempts,
+            next_attempt_at=job.run_after if job.status == "queued" else None,
+            result=list(job.result) if job.result is not None else None,
+            last_error=job.last_error,
+            submitted_by=job.submitted_by,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
+            finished_at=job.finished_at,
+        )
+
+
+class JobList(ApiModel):
+    jobs: list[JobView]
 
 
 class QueryRequest(ApiModel):

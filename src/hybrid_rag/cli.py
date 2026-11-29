@@ -1,8 +1,11 @@
 """Command line: ``hybrid-rag db migrate | ingest | search | serve | eval run | eval compare``."""
 
+import asyncio
+import contextlib
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, TypeVar, cast
 
 import typer
 
@@ -14,7 +17,10 @@ from hybrid_rag.domain.models import RetrievalQuery
 from hybrid_rag.factory import build_embedder, build_reranker, build_retriever, build_store
 from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.ingestion.pipeline import IngestionPipeline
+from hybrid_rag.jobs.queue import STATUSES, IngestJob, JobStatus, PostgresJobQueue
 from hybrid_rag.observability.timing import TraceRecorder
+
+_T = TypeVar("_T")
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 db_app = typer.Typer(no_args_is_help=True)
@@ -22,6 +28,8 @@ app.add_typer(db_app, name="db", help="Database administration.")
 eval_app = typer.Typer(no_args_is_help=True)
 app.add_typer(eval_app, name="eval", help="Evaluation harness.")
 keys_app = typer.Typer(no_args_is_help=True)
+jobs_app = typer.Typer(no_args_is_help=True)
+app.add_typer(jobs_app, name="jobs", help="Ingest jobs (stored in Postgres).")
 app.add_typer(keys_app, name="keys", help="API keys (stored in Postgres).")
 
 
@@ -301,6 +309,111 @@ def keys_static(
         err=True,
         fg="yellow",
     )
+
+
+def _job_json(job: IngestJob) -> str:
+    view = {
+        "job_id": job.job_id,
+        "status": job.status,
+        "documents": len(job.documents),
+        "attempts": f"{job.attempts}/{job.max_attempts}",
+        "last_error": job.last_error,
+        "submitted_by": job.submitted_by,
+        "created_at": job.created_at.isoformat(),
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+    }
+    return json.dumps(view)
+
+
+def _postgres_settings(what: str) -> Settings:
+    s = Settings()
+    if s.store.backend != "postgres":
+        typer.secho(
+            f"{what} needs the shared Postgres queue: set HRAG_STORE__BACKEND=postgres. "
+            "With the in-memory store, the API process runs its own worker.",
+            err=True,
+            fg="red",
+        )
+        raise typer.Exit(code=2)
+    return s
+
+
+@app.command()
+def worker(
+    once: Annotated[bool, typer.Option(help="Process at most one job, then exit.")] = False,
+) -> None:
+    """Drain the ingest queue until interrupted (run as many as you like: SKIP LOCKED)."""
+    import signal
+
+    from hybrid_rag.api.container import Container
+    from hybrid_rag.observability.logging import configure_logging
+
+    s = _postgres_settings("the worker")
+    configure_logging(s.log_level, json=s.log_json)
+
+    async def run() -> None:
+        container = await Container.build(s)
+        try:
+            w = container.worker()
+            if once:
+                job = await w.run_once()
+                typer.echo(_job_json(job) if job else json.dumps({"job": None}))
+                return
+            stop = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                with contextlib.suppress(NotImplementedError, ValueError):  # Windows
+                    loop.add_signal_handler(sig, stop.set)
+            await w.run(stop)
+        finally:
+            await container.aclose()
+
+    with contextlib.suppress(KeyboardInterrupt):
+        _async.run(run())
+
+
+async def _with_queue(fn: Callable[[PostgresJobQueue], Awaitable[_T]]) -> _T:
+    s = _postgres_settings("jobs commands")
+    queue = await PostgresJobQueue.connect(s.database.url, max_size=1)
+    try:
+        return await fn(queue)
+    finally:
+        await queue.close()
+
+
+@jobs_app.command("list")
+def jobs_list(
+    status: Annotated[
+        str | None, typer.Option(help="queued | running | succeeded | failed")
+    ] = None,
+    limit: Annotated[int, typer.Option(min=1, max=1000)] = 50,
+) -> None:
+    """Recent jobs, newest first. ``--status failed`` is the dead-letter list."""
+    if status not in (None, *STATUSES):
+        raise typer.BadParameter(f"status must be one of {', '.join(STATUSES)}")
+    chosen: JobStatus | None = status  # narrowed by the check above
+    for job in _async.run(_with_queue(lambda q: q.list(chosen, limit))):
+        typer.echo(_job_json(job))
+
+
+@jobs_app.command("show")
+def jobs_show(job_id: str) -> None:
+    """One job, with its per-document outcomes."""
+    job = _async.run(_with_queue(lambda q: q.get(job_id)))
+    if job is None:
+        typer.secho(f"no job {job_id!r}", err=True, fg="red")
+        raise typer.Exit(code=1)
+    typer.echo(job.model_dump_json(indent=2, exclude={"documents"}))
+
+
+@jobs_app.command("retry")
+def jobs_retry(job_id: str) -> None:
+    """Re-queue a failed job now, with a fresh set of attempts."""
+    job = _async.run(_with_queue(lambda q: q.retry(job_id)))
+    if job is None:
+        typer.secho(f"no failed job {job_id!r}", err=True, fg="red")
+        raise typer.Exit(code=1)
+    typer.echo(_job_json(job))
 
 
 @db_app.command("migrate")

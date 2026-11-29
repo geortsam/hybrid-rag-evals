@@ -132,6 +132,23 @@ class AbstentionSettings(_Section):
     )
 
 
+class IngestSettings(_Section):
+    api_worker: bool = Field(
+        default=True,
+        description="Run an ingest worker inside the API process. Turn off when dedicated "
+        "`hybrid-rag worker` processes drain the queue (docker-compose does).",
+    )
+    max_attempts: Annotated[int, Field(ge=1, le=20)] = 5
+    lease_s: Annotated[float, Field(ge=5.0)] = Field(
+        default=120.0, description="A worker renews its lease every third of this while working."
+    )
+    poll_interval_s: Annotated[float, Field(gt=0.0)] = 1.0
+    retry_base_s: Annotated[float, Field(gt=0.0)] = Field(
+        default=2.0, description="First retry delay; doubles per attempt, with jitter."
+    )
+    retry_max_s: Annotated[float, Field(gt=0.0)] = 300.0
+
+
 class StaticKey(_Section):
     """A key configured by hash, for deployments without a key table (or as a break-glass)."""
 
@@ -192,3 +209,4 @@ class Settings(BaseSettings):
     generation: GenerationSettings = GenerationSettings()
     chunking: ChunkingConfig = ChunkingConfig()
     auth: AuthSettings = AuthSettings()
+    ingest: IngestSettings = IngestSettings()

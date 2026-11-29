@@ -38,6 +38,11 @@ class Principal:
     prefix: str | None  # None when auth is disabled
     scopes: tuple[Scope, ...]
 
+    @property
+    def label(self) -> str:
+        """How logs and job records name the caller: never the key itself."""
+        return f"{self.name} ({self.prefix})" if self.prefix else self.name
+
 
 ANONYMOUS = Principal(name="anonymous", prefix=None, scopes=("admin",))
 

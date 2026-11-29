@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from hybrid_rag.api.deps import ContainerDep
-from hybrid_rag.api.schemas import ErrorResponse, IngestRequest, IngestResponse
+from hybrid_rag.api.schemas import ErrorResponse, IngestRequest, IngestResponse, JobView
 from hybrid_rag.api.security import IngestScope, QueryScope
 from hybrid_rag.domain.models import Document
 from hybrid_rag.observability.logging import get_logger
@@ -12,21 +14,51 @@ log = get_logger("hybrid_rag.ingest")
 
 @router.post(
     "/ingest",
-    response_model=IngestResponse,
-    responses={422: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    response_model=IngestResponse | JobView,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        200: {"model": IngestResponse, "description": "With wait=true: ingested in the request."},
+        202: {"model": JobView, "description": "Queued; poll status_url."},
+        422: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
 )
-async def ingest(body: IngestRequest, c: ContainerDep, _: IngestScope) -> IngestResponse:
-    """Idempotent upsert: unchanged documents are skipped without re-embedding."""
-    outcomes = await c.ingestion.ingest(body.documents, body.chunking)
-    log.info(
-        "ingest.completed",
-        documents=len(outcomes),
-        created=sum(o.status == "created" for o in outcomes),
-        updated=sum(o.status == "updated" for o in outcomes),
-        unchanged=sum(o.status == "unchanged" for o in outcomes),
-        chunks=sum(o.chunk_count for o in outcomes),
+async def ingest(
+    body: IngestRequest,
+    response: Response,
+    c: ContainerDep,
+    principal: IngestScope,
+    wait: Annotated[
+        bool,
+        Query(description="Ingest within the request and return the outcomes (small batches)."),
+    ] = False,
+) -> IngestResponse | JobView:
+    """Queue documents for ingestion (202 + job), or with ``wait=true`` ingest them now (200).
+
+    Either way ingestion is idempotent: unchanged documents are skipped without re-embedding.
+    """
+    if wait:
+        outcomes = await c.ingestion.ingest(body.documents, body.chunking)
+        log.info(
+            "ingest.completed",
+            documents=len(outcomes),
+            created=sum(o.status == "created" for o in outcomes),
+            updated=sum(o.status == "updated" for o in outcomes),
+            unchanged=sum(o.status == "unchanged" for o in outcomes),
+            chunks=sum(o.chunk_count for o in outcomes),
+        )
+        response.status_code = status.HTTP_200_OK
+        return IngestResponse(documents=outcomes)
+    job = await c.jobs.enqueue(
+        body.documents,
+        body.chunking,
+        max_attempts=c.settings.ingest.max_attempts,
+        submitted_by=principal.label,
     )
-    return IngestResponse(documents=outcomes)
+    log.info("job.enqueued", job_id=job.job_id, documents=len(job.documents))
+    view = JobView.of(job)
+    response.headers["Location"] = view.status_url
+    return view
 
 
 @router.get("/documents/{doc_id}", response_model=Document)

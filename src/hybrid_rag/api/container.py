@@ -16,6 +16,8 @@ from hybrid_rag.factory import (
 )
 from hybrid_rag.generation.answerer import GroundedAnswerer
 from hybrid_rag.ingestion.pipeline import IngestionPipeline
+from hybrid_rag.jobs.queue import InMemoryJobQueue, JobQueue, PostgresJobQueue
+from hybrid_rag.jobs.worker import IngestWorker
 from hybrid_rag.observability.cost import PriceTable
 from hybrid_rag.providers.base import EmbeddingProvider, Reranker
 from hybrid_rag.providers.llm import LLMProvider
@@ -35,6 +37,7 @@ class Container:
     answerer: GroundedAnswerer
     pricing: PriceTable
     keys: KeyStore = field(default_factory=InMemoryKeyStore)
+    jobs: JobQueue = field(default_factory=InMemoryJobQueue)
     limiter: RateLimiter = field(default_factory=lambda: TokenBucketLimiter(burst=20))
     key_touches: dict[str, datetime] = field(default_factory=dict)
 
@@ -50,6 +53,7 @@ class Container:
         pricing: PriceTable | None = None,
         keys: KeyStore | None = None,
         limiter: RateLimiter | None = None,
+        jobs: JobQueue | None = None,
     ) -> "Container":
         pricing = pricing or PriceTable.load(settings.pricing_file)
         retriever = build_retriever(settings, store, embedder, reranker)
@@ -70,6 +74,7 @@ class Container:
             ),
             pricing=pricing,
             keys=keys or InMemoryKeyStore(static_records(settings.auth)),
+            jobs=jobs or InMemoryJobQueue(),
             limiter=limiter or TokenBucketLimiter(burst=settings.auth.burst),
         )
 
@@ -81,6 +86,9 @@ class Container:
             keys = await PostgresKeyStore.connect(
                 settings.database.url, static_records(settings.auth)
             )
+        jobs: JobQueue | None = None
+        if settings.store.backend == "postgres":
+            jobs = await PostgresJobQueue.connect(settings.database.url)
         return cls.assemble(
             settings,
             store=store,
@@ -88,11 +96,16 @@ class Container:
             reranker=build_reranker(settings.reranker),
             llm=build_llm(settings.llm),
             keys=keys,
+            jobs=jobs,
         )
+
+    def worker(self, worker_id: str | None = None) -> IngestWorker:
+        return IngestWorker(self.jobs, self.ingestion, self.settings.ingest, worker_id=worker_id)
 
     async def aclose(self) -> None:
         await self.store.close()
         await self.keys.close()
+        await self.jobs.close()
         for component in (self.reranker, self.embedder, self.llm):
             closer = getattr(component, "aclose", None)
             if closer is not None:
