@@ -15,7 +15,12 @@ from hybrid_rag.storage.postgres import PostgresChunkStore
 from tests.conftest import DIMS
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
-IMAGE = os.environ.get("PARADEDB_IMAGE", "paradedb/paradedb:latest")
+# Must match the default in docker-compose.yml (checked by tests/unit/test_deploy_config.py).
+PINNED_IMAGE = (
+    "paradedb/paradedb:0.27.1-pg18"
+    "@sha256:5b4acb9de782433c2c990d2285dcc66db7bf85a1f3b2bc2025ac4660408193e3"
+)
+IMAGE = os.environ.get("PARADEDB_IMAGE", PINNED_IMAGE)
 EMBED_MODEL = "fake-hashing"
 
 

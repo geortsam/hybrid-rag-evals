@@ -195,6 +195,9 @@ class EvalSummary(EvalModel):
     latency: LatencyMetrics
     total_cost_usd: NonNegativeFloat
     cost_priced: bool
+    cost_by_model_usd: dict[str, NonNegativeFloat] = Field(
+        default_factory=dict, description="Spend per model, highest first (rerank included)."
+    )
     by_tag: dict[str, TagSummary] = Field(default_factory=dict)
     gate_passed: bool
     gate_failures: tuple[str, ...] = ()

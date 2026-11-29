@@ -25,6 +25,7 @@ class AnthropicLLM:
             ) from exc
         self._anthropic = anthropic
         self._s = settings
+        self._owns_client = client is None
         self._client = client or anthropic.AsyncAnthropic(
             api_key=settings.api_key.get_secret_value() if settings.api_key else None,
             base_url=settings.base_url,
@@ -35,6 +36,11 @@ class AnthropicLLM:
     @property
     def model(self) -> str:
         return self._s.model
+
+    async def aclose(self) -> None:
+        """Close the HTTP client, but only one this adapter created itself."""
+        if self._owns_client:
+            await self._client.close()
 
     async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
         system = "\n\n".join(m.content for m in messages if m.role == "system")

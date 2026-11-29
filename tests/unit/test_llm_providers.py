@@ -139,3 +139,48 @@ async def test_scripted_llm_exhaustion_and_callable() -> None:
         await llm.complete(MESSAGES)
     echo = ScriptedLLM(lambda msgs: msgs[-1].content.upper())
     assert (await echo.complete(MESSAGES)).text == "QUESTION"
+
+
+@pytest.mark.parametrize(
+    ("usage_extra", "expected"),
+    [
+        ({"cost": 0.00042}, 0.00042),
+        ({"cost": 0.00042, "is_byok": True}, None),  # upstream bills separately
+        ({}, None),
+        ({"cost": "free"}, None),
+    ],
+)
+async def test_openai_llm_reads_provider_reported_cost(
+    usage_extra: dict[str, Any], expected: float | None
+) -> None:
+    class CostingChat(StubChat):
+        async def create(self, **kwargs: Any) -> Any:
+            resp = await super().create(**kwargs)
+            for k, v in usage_extra.items():
+                setattr(resp.usage, k, v)
+            return resp
+
+    out = await openai_llm(CostingChat()).complete(MESSAGES)
+    assert out.usage.reported_cost_usd == expected
+
+
+async def test_openai_adapters_close_only_clients_they_created() -> None:
+    from hybrid_rag.config import EmbeddingSettings
+    from hybrid_rag.providers.openai_compat import OpenAICompatibleEmbedder
+
+    owned = OpenAICompatibleLLM(LLMSettings(model="m", base_url="http://127.0.0.1:9/v1"))
+    await owned.aclose()
+    assert owned._client.is_closed()
+
+    class Unclosable(StubChat):
+        def close(self) -> None:
+            raise AssertionError("an injected client belongs to the caller")
+
+    stub = Unclosable()
+    await openai_llm(stub).aclose()  # must not touch the caller's client
+
+    emb = OpenAICompatibleEmbedder(
+        EmbeddingSettings(model="m", base_url="http://127.0.0.1:9/v1", dimensions=8)
+    )
+    await emb.aclose()
+    assert emb._client.is_closed()

@@ -135,6 +135,18 @@ def render_markdown(report: EvalReport, *, max_failures: int = 15) -> str:
         f"| Latency p50 / p95 (ms) | {_f(s.latency.p50_ms, 1)} / {_f(s.latency.p95_ms, 1)} |",
         f"| Total cost | {cost} |",
         "",
+        *(
+            [
+                "## Cost by model",
+                "",
+                "| Model | USD |",
+                "|---|---|",
+                *(f"| `{m}` | ${usd:.4f} |" for m, usd in s.cost_by_model_usd.items()),
+                "",
+            ]
+            if s.cost_by_model_usd
+            else []
+        ),
         "## Latency by stage (ms)",
         "",
         "| Stage | p50 | p95 |",

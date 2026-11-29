@@ -47,6 +47,26 @@ class Reranker(Protocol):
     @property
     def name(self) -> str: ...
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
-        """Relevance of each passage to the query, in [0, 1], in input order."""
+    async def score(self, query: str, passages: Sequence[str]) -> "Reranked":
+        """Relevance of each passage to the query, in [0, 1], in input order, plus usage."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class Reranked:
+    scores: list[float]
+    usage: TokenUsage
+
+
+def reported_cost(usage: object) -> float | None:
+    """The provider-reported cost on an OpenAI-style ``usage`` object, if trustworthy.
+
+    OpenRouter adds ``usage.cost``. With bring-your-own-key (``is_byok``) the upstream bills
+    separately, so the figure is incomplete and the price table is used instead.
+    """
+    if usage is None or getattr(usage, "is_byok", False):
+        return None
+    cost = getattr(usage, "cost", None)
+    if isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0:
+        return None
+    return float(cost)

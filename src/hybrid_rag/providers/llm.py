@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 from hybrid_rag.config import LLMSettings
 from hybrid_rag.domain.models import TokenUsage
-from hybrid_rag.providers.base import ProviderError
+from hybrid_rag.providers.base import ProviderError, reported_cost
 from hybrid_rag.providers.openai_compat import make_client
 
 Role = Literal["system", "user", "assistant"]
@@ -43,6 +43,7 @@ class OpenAICompatibleLLM:
     def __init__(self, settings: LLMSettings, client: AsyncOpenAI | None = None) -> None:
         self._s = settings
         key = settings.api_key.get_secret_value() if settings.api_key else None
+        self._owns_client = client is None
         self._client = client or make_client(
             settings.base_url, key, settings.timeout_s, settings.max_retries
         )
@@ -50,6 +51,11 @@ class OpenAICompatibleLLM:
     @property
     def model(self) -> str:
         return self._s.model
+
+    async def aclose(self) -> None:
+        """Close the HTTP client, but only one this adapter created itself."""
+        if self._owns_client:
+            await self._client.close()
 
     async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
         kwargs: dict[str, Any] = {
@@ -74,6 +80,7 @@ class OpenAICompatibleLLM:
                 model=self.model,
                 prompt_tokens=usage.prompt_tokens if usage else 0,
                 completion_tokens=usage.completion_tokens if usage else 0,
+                reported_cost_usd=reported_cost(usage),
             ),
             finish_reason=choice.finish_reason,
         )

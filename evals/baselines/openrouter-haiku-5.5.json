@@ -1,7 +1,7 @@
 {
-  "run_id": "20261129T124928Z-aabbef35",
-  "started_at": "2026-11-29T12:49:28.377495Z",
-  "git_sha": "2ea93cc",
+  "run_id": "20261129T134110Z-886587dd",
+  "started_at": "2026-11-29T13:41:10.657762Z",
+  "git_sha": "8518cb7",
   "dataset": "orbitra-golden",
   "dataset_version": "1.0",
   "config": {
@@ -30,7 +30,7 @@
     "reranker": "http:cohere:cohere/rerank-v3.5",
     "llm": "anthropic/claude-haiku-5.5"
   },
-  "settings_fingerprint": "aabbef353376af0b",
+  "settings_fingerprint": "886587dde4cc088e",
   "summary": {
     "n_examples": 46,
     "n_answerable": 34,
@@ -55,31 +55,36 @@
       "false_abstention_rate": 0.0
     },
     "latency": {
-      "p50_ms": 2.042,
-      "p95_ms": 3.253,
+      "p50_ms": 1.93,
+      "p95_ms": 3.233,
       "by_stage_p50_ms": {
-        "embed_query": 0.015,
-        "retrieve_dense": 0.074,
-        "retrieve_lexical": 0.044,
-        "fuse": 0.124,
-        "rerank": 0.077,
-        "generate": 0.034,
-        "verify_citations": 0.067,
-        "repair_citations": 0.059
+        "embed_query": 0.014,
+        "retrieve_dense": 0.067,
+        "retrieve_lexical": 0.039,
+        "fuse": 0.116,
+        "rerank": 0.075,
+        "generate": 0.031,
+        "verify_citations": 0.056,
+        "repair_citations": 0.029
       },
       "by_stage_p95_ms": {
-        "embed_query": 0.025,
-        "retrieve_dense": 0.124,
-        "retrieve_lexical": 0.075,
-        "fuse": 0.186,
-        "rerank": 0.113,
-        "generate": 0.066,
-        "verify_citations": 0.15,
-        "repair_citations": 0.081
+        "embed_query": 0.022,
+        "retrieve_dense": 0.103,
+        "retrieve_lexical": 0.064,
+        "fuse": 0.127,
+        "rerank": 0.09,
+        "generate": 0.057,
+        "verify_citations": 0.14,
+        "repair_citations": 0.03
       }
     },
-    "total_cost_usd": 0.00692836,
+    "total_cost_usd": 0.09878436,
     "cost_priced": true,
+    "cost_by_model_usd": {
+      "cohere/rerank-v3.5": 0.092,
+      "anthropic/claude-haiku-5.5": 0.0067739,
+      "openai/text-embedding-3-small": 0.00001046
+    },
     "by_tag": {
       "distractor": {
         "n": 10,
@@ -171,19 +176,19 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.015400000847876072
+          "duration_ms": 0.01219999830937013
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.07210000330815092
+          "duration_ms": 0.06320000102277845
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05509999755304307
+          "duration_ms": 0.08299999899463728
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12440000136848539
+          "duration_ms": 0.12150000111432746
         },
         {
           "stage": "rerank",
@@ -191,15 +196,15 @@
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03440000000409782
+          "duration_ms": 0.03060000017285347
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.05199999577598646
+          "duration_ms": 0.050499998906161636
         }
       ],
-      "latency_ms": 1.742300002661068,
-      "cost_usd": 0.00013224,
+      "latency_ms": 1.935500004037749,
+      "cost_usd": 0.00213224,
       "error": null
     },
     {
@@ -245,35 +250,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.012099997547920793
+          "duration_ms": 0.011299998732283711
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06910000229254365
+          "duration_ms": 0.06259999645408243
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02680000034160912
+          "duration_ms": 0.026400004571769387
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12360000255284831
+          "duration_ms": 0.1021999996737577
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08230000094044954
+          "duration_ms": 0.07599999662488699
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03879999712808058
+          "duration_ms": 0.03290000313427299
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06009999924572185
+          "duration_ms": 0.05329999839887023
         }
       ],
-      "latency_ms": 3.446900002018083,
-      "cost_usd": 0.00013872,
+      "latency_ms": 3.3456000019214116,
+      "cost_usd": 0.00213872,
       "error": null
     },
     {
@@ -319,35 +324,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011000003723893315
+          "duration_ms": 0.016400001186411828
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06860000576125458
+          "duration_ms": 0.06890000076964498
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.034199998481199145
+          "duration_ms": 0.03480000304989517
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11180000001331791
+          "duration_ms": 0.10800000018207356
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07309999637072906
+          "duration_ms": 0.0794000006862916
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03199999628122896
+          "duration_ms": 0.031100003980100155
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.057199998991563916
+          "duration_ms": 0.04819999594474211
         }
       ],
-      "latency_ms": 2.6144000003114343,
-      "cost_usd": 0.00012818,
+      "latency_ms": 2.561799999966752,
+      "cost_usd": 0.00212818,
       "error": null
     },
     {
@@ -393,35 +398,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.018999999156221747
+          "duration_ms": 0.013700002455152571
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.08189999789465219
+          "duration_ms": 0.06769999890821055
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.045900000259280205
+          "duration_ms": 0.04410000110510737
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1233000002685003
+          "duration_ms": 0.11800000356743112
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07049999840091914
+          "duration_ms": 0.07420000474667177
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03360000118846074
+          "duration_ms": 0.03090000245720148
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.05480000254465267
+          "duration_ms": 0.054299998737405986
         }
       ],
-      "latency_ms": 1.613699998415541,
-      "cost_usd": 0.00016822,
+      "latency_ms": 1.5113000044948421,
+      "cost_usd": 0.00216822,
       "error": null
     },
     {
@@ -467,35 +472,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.013900003978051245
+          "duration_ms": 0.01200000406242907
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06849999772384763
+          "duration_ms": 0.06570000550709665
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.039200000173877925
+          "duration_ms": 0.0377000033040531
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11680000170599669
+          "duration_ms": 0.12170000263722613
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07219999679364264
+          "duration_ms": 0.07620000542374328
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03029999788850546
+          "duration_ms": 0.030800001695752144
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.060200000007171184
+          "duration_ms": 0.059600002714432776
         }
       ],
-      "latency_ms": 1.7567999966559,
-      "cost_usd": 0.00018624,
+      "latency_ms": 1.556199997139629,
+      "cost_usd": 0.00218624,
       "error": null
     },
     {
@@ -541,35 +546,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.025000001187436283
+          "duration_ms": 0.009499999578110874
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.0897999998414889
+          "duration_ms": 0.06249999569263309
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03710000601131469
+          "duration_ms": 0.02970000059576705
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1171000039903447
+          "duration_ms": 0.10589999874355271
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07139999797800556
+          "duration_ms": 0.07309999637072906
         },
         {
           "stage": "generate",
-          "duration_ms": 0.029900002118665725
+          "duration_ms": 0.02970000059576705
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.048800000513438135
+          "duration_ms": 0.0470000013592653
         }
       ],
-      "latency_ms": 2.626499997859355,
-      "cost_usd": 0.00012662,
+      "latency_ms": 2.429299995128531,
+      "cost_usd": 0.00212662,
       "error": null
     },
     {
@@ -615,35 +620,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.012299999070819467
+          "duration_ms": 0.011000003723893315
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06750000466126949
+          "duration_ms": 0.06240000220714137
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03789999755099416
+          "duration_ms": 0.036900004488416016
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12419999984558672
+          "duration_ms": 0.10949999705189839
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07190000178525224
+          "duration_ms": 0.07249999907799065
         },
         {
           "stage": "generate",
-          "duration_ms": 0.031000003218650818
+          "duration_ms": 0.029599999834317714
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.05199999577598646
+          "duration_ms": 0.050000002374872565
         }
       ],
-      "latency_ms": 2.060500002698973,
-      "cost_usd": 0.00012672,
+      "latency_ms": 1.9402000034460798,
+      "cost_usd": 0.00212672,
       "error": null
     },
     {
@@ -689,35 +694,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.03499999729683623
+          "duration_ms": 0.018500002624932677
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.15939999866532162
+          "duration_ms": 0.10679999832063913
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02600000152597204
+          "duration_ms": 0.021200001356191933
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1644000003580004
+          "duration_ms": 0.0870000003487803
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.11420000373618677
+          "duration_ms": 0.07470000127796084
         },
         {
           "stage": "generate",
-          "duration_ms": 0.04510000144364312
+          "duration_ms": 0.030399998649954796
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.11049999739043415
+          "duration_ms": 0.05360000068321824
         }
       ],
-      "latency_ms": 1.5725999983260408,
-      "cost_usd": 0.000133,
+      "latency_ms": 0.9779000029084273,
+      "cost_usd": 0.002133,
       "error": null
     },
     {
@@ -763,35 +768,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.0185999961104244
+          "duration_ms": 0.011199997970834374
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.10150000161956996
+          "duration_ms": 0.06349999603116885
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.0484000047435984
+          "duration_ms": 0.03149999974993989
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.21699999342672527
+          "duration_ms": 0.10910000128205866
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08999999408842996
+          "duration_ms": 0.06990000110818073
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03500000457279384
+          "duration_ms": 0.031299998227041215
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.10209999891230837
+          "duration_ms": 0.07249999907799065
         }
       ],
-      "latency_ms": 2.920400002039969,
-      "cost_usd": 0.00014348,
+      "latency_ms": 1.8718999999691732,
+      "cost_usd": 0.00214348,
       "error": null
     },
     {
@@ -837,35 +842,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.022899999748915434
+          "duration_ms": 0.017299993487540632
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.11439999798312783
+          "duration_ms": 0.08380000508623198
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03720000677276403
+          "duration_ms": 0.030499999411404133
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.17629999638302252
+          "duration_ms": 0.10289999772794545
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.1081000009435229
+          "duration_ms": 0.072900002123788
         },
         {
           "stage": "generate",
-          "duration_ms": 0.041799998143687844
+          "duration_ms": 0.029199996788520366
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08330000127898529
+          "duration_ms": 0.053499999921768904
         }
       ],
-      "latency_ms": 2.2446000002673827,
-      "cost_usd": 0.00018492,
+      "latency_ms": 1.401300003635697,
+      "cost_usd": 0.00218492,
       "error": null
     },
     {
@@ -911,35 +916,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.012500000593718141
+          "duration_ms": 0.012600001355167478
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06620000203838572
+          "duration_ms": 0.12819999392377213
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03880000440403819
+          "duration_ms": 0.04930000432068482
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11900000390596688
+          "duration_ms": 0.11030000314349309
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0810999990790151
+          "duration_ms": 0.07660000119358301
         },
         {
           "stage": "generate",
-          "duration_ms": 0.034699995012488216
+          "duration_ms": 0.032000003557186574
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.07919999916339293
+          "duration_ms": 0.07970000297063962
         }
       ],
-      "latency_ms": 1.5772999977343716,
-      "cost_usd": 0.00015578,
+      "latency_ms": 1.63790000078734,
+      "cost_usd": 0.00215578,
       "error": null
     },
     {
@@ -985,35 +990,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.0185999961104244
+          "duration_ms": 0.010000003385357559
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.10070000280393288
+          "duration_ms": 0.06330000178422779
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05130000499775633
+          "duration_ms": 0.03319999814266339
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.10990000009769574
+          "duration_ms": 0.10649999603629112
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07349999941652641
+          "duration_ms": 0.07199999527074397
         },
         {
           "stage": "generate",
-          "duration_ms": 0.032999996619764715
+          "duration_ms": 0.03060000017285347
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08269999671028927
+          "duration_ms": 0.0779999973019585
         }
       ],
-      "latency_ms": 3.413200000068173,
-      "cost_usd": 0.0001625,
+      "latency_ms": 2.3523999989265576,
+      "cost_usd": 0.0021625,
       "error": null
     },
     {
@@ -1059,35 +1064,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.010100004146806896
+          "duration_ms": 0.010399999155197293
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06479999865405262
+          "duration_ms": 0.06260000373004004
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.013500000932253897
+          "duration_ms": 0.011800002539530396
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.09139999747276306
+          "duration_ms": 0.08569999772589654
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0718000010238029
+          "duration_ms": 0.07340000593103468
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03480000304989517
+          "duration_ms": 0.04629999602911994
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.04859999899053946
+          "duration_ms": 0.046799999836366624
         }
       ],
-      "latency_ms": 2.6236999983666465,
-      "cost_usd": 0.00012264,
+      "latency_ms": 2.8076000016881153,
+      "cost_usd": 0.00212264,
       "error": null
     },
     {
@@ -1133,35 +1138,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011300006008241326
+          "duration_ms": 0.00960000033956021
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06550000398419797
+          "duration_ms": 0.06489999941550195
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02220000169472769
+          "duration_ms": 0.02149999636458233
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1033000007737428
+          "duration_ms": 0.10040000051958486
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07019999611657113
+          "duration_ms": 0.07500000356230885
         },
         {
           "stage": "generate",
-          "duration_ms": 0.030099996365606785
+          "duration_ms": 0.030300005164463073
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.046399996790569276
+          "duration_ms": 0.047599998652003706
         }
       ],
-      "latency_ms": 2.4770000018179417,
-      "cost_usd": 0.00012734,
+      "latency_ms": 2.377500000875443,
+      "cost_usd": 0.00212734,
       "error": null
     },
     {
@@ -1207,35 +1212,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.017499995010439306
+          "duration_ms": 0.015099998563528061
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.09760000102687627
+          "duration_ms": 0.08320000051753595
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05190000229049474
+          "duration_ms": 0.04939999780617654
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12599999899975955
+          "duration_ms": 0.12259999493835494
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07559999357908964
+          "duration_ms": 0.07840000034775585
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03239999932702631
+          "duration_ms": 0.031299998227041215
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08209999941755086
+          "duration_ms": 0.0794000006862916
         }
       ],
-      "latency_ms": 1.3013999996474013,
-      "cost_usd": 0.00021512,
+      "latency_ms": 1.0789000007207505,
+      "cost_usd": 0.00221512,
       "error": null
     },
     {
@@ -1282,35 +1287,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.015599995094817132
+          "duration_ms": 0.015000005078036338
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.0698000003467314
+          "duration_ms": 0.06330000178422779
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06839999696239829
+          "duration_ms": 0.06520000169984996
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1250000059371814
+          "duration_ms": 0.12280000373721123
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07170000026235357
+          "duration_ms": 0.07440000626957044
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03060000017285347
+          "duration_ms": 0.031199997465591878
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08340000204043463
+          "duration_ms": 0.08410000009462237
         }
       ],
-      "latency_ms": 1.6478000034112483,
-      "cost_usd": 0.00022412,
+      "latency_ms": 1.586200000019744,
+      "cost_usd": 0.00222412,
       "error": null
     },
     {
@@ -1357,35 +1362,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.02040000254055485
+          "duration_ms": 0.01580000389367342
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1154000055976212
+          "duration_ms": 0.08060000254772604
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07510000432375818
+          "duration_ms": 0.05720000626752153
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12170000263722613
+          "duration_ms": 0.11730000551324338
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07270000060088933
+          "duration_ms": 0.0760000039008446
         },
         {
           "stage": "generate",
-          "duration_ms": 0.032000003557186574
+          "duration_ms": 0.03090000245720148
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08740000339457765
+          "duration_ms": 0.08630000229459256
         }
       ],
-      "latency_ms": 1.148399998783134,
-      "cost_usd": 0.00023282,
+      "latency_ms": 1.054700005624909,
+      "cost_usd": 0.00223282,
       "error": null
     },
     {
@@ -1432,35 +1437,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011000003723893315
+          "duration_ms": 0.00979999458650127
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.07620000542374328
+          "duration_ms": 0.06600000051548705
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.059300000430084765
+          "duration_ms": 0.05609999789157882
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1477999976486899
+          "duration_ms": 0.1221999991685152
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07550000009359792
+          "duration_ms": 0.07449999975506216
         },
         {
           "stage": "generate",
-          "duration_ms": 0.034500000765547156
+          "duration_ms": 0.029800001357216388
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08399999933317304
+          "duration_ms": 0.07580000237794593
         }
       ],
-      "latency_ms": 2.7365999994799495,
-      "cost_usd": 0.0001825,
+      "latency_ms": 2.4634000001242384,
+      "cost_usd": 0.0021825,
       "error": null
     },
     {
@@ -1498,27 +1503,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.010700001439545304
+          "duration_ms": 0.009499999578110874
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06769999890821055
+          "duration_ms": 0.06410000059986487
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.017600003047846258
+          "duration_ms": 0.016099998902063817
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.09699999645818025
+          "duration_ms": 0.08929999603424221
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07639999967068434
+          "duration_ms": 0.06880000000819564
         }
       ],
-      "latency_ms": 2.3445999977411702,
-      "cost_usd": 2e-7,
+      "latency_ms": 2.200700000685174,
+      "cost_usd": 0.0020002,
       "error": null
     },
     {
@@ -1556,35 +1561,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.017100006516557187
+          "duration_ms": 0.03619999915827066
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06839999696239829
+          "duration_ms": 0.09139999747276306
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02559999848017469
+          "duration_ms": 0.029100003303028643
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.10420000035082921
+          "duration_ms": 0.10060000204248354
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08289999823318794
+          "duration_ms": 0.0714999987394549
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03480000304989517
+          "duration_ms": 0.052600000344682485
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.03659999492811039
+          "duration_ms": 0.0478999936603941
         }
       ],
-      "latency_ms": 1.5162000054260716,
-      "cost_usd": 0.0001317,
+      "latency_ms": 1.4799999989918433,
+      "cost_usd": 0.0021317,
       "error": null
     },
     {
@@ -1622,35 +1627,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.01809999957913533
+          "duration_ms": 0.015599995094817132
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.11539999832166359
+          "duration_ms": 0.09249999857274815
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07719999848632142
+          "duration_ms": 0.07579999510198832
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13559999933931977
+          "duration_ms": 0.11989999620709568
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08209999941755086
+          "duration_ms": 0.07550000009359792
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03560000186553225
+          "duration_ms": 0.03480000304989517
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.03669999568955973
+          "duration_ms": 0.03449999348958954
         }
       ],
-      "latency_ms": 1.1788000047090463,
-      "cost_usd": 0.00013124,
+      "latency_ms": 1.0433999996166676,
+      "cost_usd": 0.00213124,
       "error": null
     },
     {
@@ -1689,35 +1694,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.013500000932253897
+          "duration_ms": 0.010700001439545304
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06880000000819564
+          "duration_ms": 0.06479999865405262
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.011600001016631722
+          "duration_ms": 0.010199997632298619
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.0897999998414889
+          "duration_ms": 0.08430000161752105
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07349999941652641
+          "duration_ms": 0.07650000043213367
         },
         {
           "stage": "generate",
-          "duration_ms": 0.2523000002838671
+          "duration_ms": 0.030099996365606785
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.036900004488416016
+          "duration_ms": 0.032199997804127634
         }
       ],
-      "latency_ms": 2.1514999971259385,
-      "cost_usd": 0.0001532,
+      "latency_ms": 1.659100002143532,
+      "cost_usd": 0.0021532,
       "error": null
     },
     {
@@ -1755,27 +1760,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011500000255182385
+          "duration_ms": 0.01049999991664663
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06720000237692147
+          "duration_ms": 0.06589999975403771
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.043499996536411345
+          "duration_ms": 0.043300002289470285
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1249999986612238
+          "duration_ms": 0.12220000644447282
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.10750000365078449
+          "duration_ms": 0.07280000136233866
         }
       ],
-      "latency_ms": 2.0664999974542297,
-      "cost_usd": 1.8e-7,
+      "latency_ms": 1.9497000030241907,
+      "cost_usd": 0.00200018,
       "error": null
     },
     {
@@ -1813,27 +1818,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.013900003978051245
+          "duration_ms": 0.011399999493733048
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.09829999908106402
+          "duration_ms": 0.06790000043110922
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.030399998649954796
+          "duration_ms": 0.030099996365606785
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12689999857684597
+          "duration_ms": 0.11249999806750566
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0746000005165115
+          "duration_ms": 0.07410000398522243
         }
       ],
-      "latency_ms": 2.3415000032400712,
-      "cost_usd": 2e-7,
+      "latency_ms": 2.2191000025486574,
+      "cost_usd": 0.0020002,
       "error": null
     },
     {
@@ -1871,35 +1876,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011200005246791989
+          "duration_ms": 0.01290000363951549
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06620000203838572
+          "duration_ms": 0.06710000161547214
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.0486999997519888
+          "duration_ms": 0.060999998822808266
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1556999995955266
+          "duration_ms": 0.12550000246847048
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08959999831859022
+          "duration_ms": 0.08929999603424221
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03640000068116933
+          "duration_ms": 0.035700002626981586
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.037800004065502435
+          "duration_ms": 0.0335000004270114
         }
       ],
-      "latency_ms": 2.02309999440331,
-      "cost_usd": 0.0001258,
+      "latency_ms": 1.9253999998909421,
+      "cost_usd": 0.0021258,
       "error": null
     },
     {
@@ -1937,27 +1942,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.01780000457074493
+          "duration_ms": 0.015500001609325409
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.07409999670926481
+          "duration_ms": 0.07929999992484227
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.01799999881768599
+          "duration_ms": 0.014300007023848593
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.17359999765176326
+          "duration_ms": 0.09109999518841505
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.09340000542579219
+          "duration_ms": 0.07560000085504726
         }
       ],
-      "latency_ms": 1.5660999997635372,
-      "cost_usd": 2e-7,
+      "latency_ms": 1.3058999975328334,
+      "cost_usd": 0.0020002,
       "error": null
     },
     {
@@ -1995,35 +2000,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.010899995686486363
+          "duration_ms": 0.009399998816661537
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.07709999772487208
+          "duration_ms": 0.08140000136336312
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.059600002714432776
+          "duration_ms": 0.05350000719772652
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12930000229971483
+          "duration_ms": 0.12240000069141388
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08060000254772604
+          "duration_ms": 0.06920000305399299
         },
         {
           "stage": "generate",
-          "duration_ms": 0.032199997804127634
+          "duration_ms": 0.029900002118665725
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.03260000084992498
+          "duration_ms": 0.030200004403013736
         }
       ],
-      "latency_ms": 2.5814999971771613,
-      "cost_usd": 0.00017482,
+      "latency_ms": 2.0443000030354597,
+      "cost_usd": 0.00217482,
       "error": null
     },
     {
@@ -2061,35 +2066,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.02469999890308827
+          "duration_ms": 0.013700002455152571
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.09789999603526667
+          "duration_ms": 0.0771000050008297
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07020000339252874
+          "duration_ms": 0.05860000237589702
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.14060000103199854
+          "duration_ms": 0.1224999941769056
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08019999950192869
+          "duration_ms": 0.07480000203941017
         },
         {
           "stage": "generate",
-          "duration_ms": 0.034199998481199145
+          "duration_ms": 0.03090000245720148
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.037999998312443495
+          "duration_ms": 0.03460000152699649
         }
       ],
-      "latency_ms": 1.134400001319591,
-      "cost_usd": 0.00016162,
+      "latency_ms": 1.0671999989426695,
+      "cost_usd": 0.00216162,
       "error": null
     },
     {
@@ -2127,27 +2132,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.016500001947861165
+          "duration_ms": 0.01900000643217936
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06669999856967479
+          "duration_ms": 0.06679999933112413
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05239999882178381
+          "duration_ms": 0.049299997044727206
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12180000339867547
+          "duration_ms": 0.12089999654563144
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0720999960321933
+          "duration_ms": 0.07570000161649659
         }
       ],
-      "latency_ms": 2.014400000916794,
-      "cost_usd": 2.6e-7,
+      "latency_ms": 0.9458999993512407,
+      "cost_usd": 0.00200026,
       "error": null
     },
     {
@@ -2185,27 +2190,27 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.015500001609325409
+          "duration_ms": 0.02269999822601676
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1055999964592047
+          "duration_ms": 0.09349999891128391
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.049299997044727206
+          "duration_ms": 0.04810000245925039
         },
         {
           "stage": "fuse",
-          "duration_ms": 1.0615999999572523
+          "duration_ms": 0.11950000043725595
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.1903000011225231
+          "duration_ms": 0.07800000457791612
         }
       ],
-      "latency_ms": 1.742499996908009,
-      "cost_usd": 2e-7,
+      "latency_ms": 0.6663000021944754,
+      "cost_usd": 0.0020002,
       "error": null
     },
     {
@@ -2251,35 +2256,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.019400002202019095
+          "duration_ms": 0.017600003047846258
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.12520000018412247
+          "duration_ms": 0.08630000229459256
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.07480000203941017
+          "duration_ms": 0.0518000015290454
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12730000162264332
+          "duration_ms": 0.12250000145286322
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07529999857069924
+          "duration_ms": 0.07750000077066943
         },
         {
           "stage": "generate",
-          "duration_ms": 0.032999996619764715
+          "duration_ms": 0.031200004741549492
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08040000102482736
+          "duration_ms": 0.0855999969644472
         }
       ],
-      "latency_ms": 1.1709999962477013,
-      "cost_usd": 0.00015328,
+      "latency_ms": 1.0563000032561831,
+      "cost_usd": 0.00215328,
       "error": null
     },
     {
@@ -2325,35 +2330,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.010900002962443978
+          "duration_ms": 0.016999998479150236
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06620000203838572
+          "duration_ms": 0.06769999890821055
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02359999780310318
+          "duration_ms": 0.024900000425986946
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11470000026747584
+          "duration_ms": 0.10260000271955505
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07599999662488699
+          "duration_ms": 0.07129999721655622
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03339999966556206
+          "duration_ms": 0.03060000017285347
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.053499999921768904
+          "duration_ms": 0.05249999958323315
         }
       ],
-      "latency_ms": 2.198499998485204,
-      "cost_usd": 0.00014772,
+      "latency_ms": 2.3692999966442585,
+      "cost_usd": 0.00214772,
       "error": null
     },
     {
@@ -2395,47 +2400,47 @@
       "must_include_hit_rate": 1.0,
       "dropped_sentences": 0,
       "citation_repair_attempts": 1,
-      "answer_text": "Each list endpoint response includes a next_cursor field [api:c0002]. Pass it as the cursor query parameter to fetch the next page [api:c0002].",
+      "answer_text": "Each list endpoint response includes a next_cursor field [api:c0002]. Pass that value as the cursor query parameter to fetch the next page [api:c0002].",
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.012700002116616815
+          "duration_ms": 0.009999996109399945
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06569999823113903
+          "duration_ms": 0.059300000430084765
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.051700000767596066
+          "duration_ms": 0.04819999594474211
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13580000086221844
+          "duration_ms": 0.11859999358421192
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.11020000238204375
+          "duration_ms": 0.07210000330815092
         },
         {
           "stage": "generate",
-          "duration_ms": 0.052600000344682485
+          "duration_ms": 0.029900002118665725
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09960000170394778
+          "duration_ms": 0.05950000195298344
         },
         {
           "stage": "repair_citations",
-          "duration_ms": 0.08320000051753595
+          "duration_ms": 0.029599999834317714
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.10289999772794545
+          "duration_ms": 0.057900004321709275
         }
       ],
-      "latency_ms": 3.3642000053077936,
-      "cost_usd": 0.00042694,
+      "latency_ms": 4.073099997185636,
+      "cost_usd": 0.00238564,
       "error": null
     },
     {
@@ -2481,35 +2486,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.014899997040629387
+          "duration_ms": 0.01460000203223899
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.0667000058456324
+          "duration_ms": 0.06460000440711156
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03879999712808058
+          "duration_ms": 0.03860000288113952
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1281000004382804
+          "duration_ms": 0.18260000069858506
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07790000381646678
+          "duration_ms": 0.09240000508725643
         },
         {
           "stage": "generate",
-          "duration_ms": 0.034900003811344504
+          "duration_ms": 0.056700002460274845
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08199999865610152
+          "duration_ms": 0.08959999831859022
         }
       ],
-      "latency_ms": 2.9097999940859154,
-      "cost_usd": 0.00018446,
+      "latency_ms": 2.8707000019494444,
+      "cost_usd": 0.00218446,
       "error": null
     },
     {
@@ -2555,35 +2560,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.016500001947861165
+          "duration_ms": 0.012399999832268804
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.07339999865507707
+          "duration_ms": 0.06369999755406752
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.06049999501556158
+          "duration_ms": 0.05860000237589702
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13800000306218863
+          "duration_ms": 0.12509999942267314
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08320000051753595
+          "duration_ms": 0.08920000254875049
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03360000118846074
+          "duration_ms": 0.0351999988197349
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08369999704882503
+          "duration_ms": 0.08130000060191378
         }
       ],
-      "latency_ms": 1.730900003167335,
-      "cost_usd": 0.00017446,
+      "latency_ms": 2.8968999977223575,
+      "cost_usd": 0.00217446,
       "error": null
     },
     {
@@ -2629,35 +2634,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.012299999070819467
+          "duration_ms": 0.01170000177808106
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06539999594679102
+          "duration_ms": 0.06040000153006986
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05110000347485766
+          "duration_ms": 0.04959999932907522
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.13069999840809032
+          "duration_ms": 0.12170000263722613
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07069999992381781
+          "duration_ms": 0.07669999467907473
         },
         {
           "stage": "generate",
-          "duration_ms": 0.06539999594679102
+          "duration_ms": 0.03149999974993989
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.13449999823933467
+          "duration_ms": 0.07950000144774094
         }
       ],
-      "latency_ms": 2.333199998247437,
-      "cost_usd": 0.00021956,
+      "latency_ms": 3.408000004128553,
+      "cost_usd": 0.00221956,
       "error": null
     },
     {
@@ -2703,35 +2708,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.020700004824902862
+          "duration_ms": 0.020200001017656177
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.0822000001790002
+          "duration_ms": 0.08019999950192869
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.0411000000895001
+          "duration_ms": 0.04000000626547262
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12670000432990491
+          "duration_ms": 0.11719999747583643
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.09270000009564683
+          "duration_ms": 0.09169999975711107
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03609999839682132
+          "duration_ms": 0.03460000152699649
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.07249999907799065
+          "duration_ms": 0.06560000474564731
         }
       ],
-      "latency_ms": 2.3776000016368926,
-      "cost_usd": 0.000133,
+      "latency_ms": 2.1922999949310906,
+      "cost_usd": 0.002133,
       "error": null
     },
     {
@@ -2777,35 +2782,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.02559999848017469
+          "duration_ms": 0.019499995687510818
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.29209999775048345
+          "duration_ms": 0.23910000163596123
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.058999998145736754
+          "duration_ms": 0.056899996707215905
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.15039999561849982
+          "duration_ms": 0.12720000086119398
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08969999908003956
+          "duration_ms": 0.08410000009462237
         },
         {
           "stage": "generate",
-          "duration_ms": 0.04369999805931002
+          "duration_ms": 0.03819999983534217
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.2502999996067956
+          "duration_ms": 0.2457999944454059
         }
       ],
-      "latency_ms": 1.805100000638049,
-      "cost_usd": 0.00014434,
+      "latency_ms": 1.6507000036654063,
+      "cost_usd": 0.00214434,
       "error": null
     },
     {
@@ -2851,35 +2856,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.010399999155197293
+          "duration_ms": 0.02510000194888562
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06710000161547214
+          "duration_ms": 0.08769999840296805
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.0444999968749471
+          "duration_ms": 0.046799999836366624
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.18960000306833535
+          "duration_ms": 0.11509999603731558
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08829999569570646
+          "duration_ms": 0.07280000136233866
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03619999915827066
+          "duration_ms": 0.03390000347280875
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06199999916134402
+          "duration_ms": 0.057600002037361264
         }
       ],
-      "latency_ms": 2.161500000511296,
-      "cost_usd": 0.00017844,
+      "latency_ms": 2.114799994160421,
+      "cost_usd": 0.00217844,
       "error": null
     },
     {
@@ -2925,19 +2930,19 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.011399999493733048
+          "duration_ms": 0.01049999991664663
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06779999966965988
+          "duration_ms": 0.06290000601438805
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.1782000035746023
+          "duration_ms": 0.05269999383017421
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1238999975612387
+          "duration_ms": 0.12169999536126852
         },
         {
           "stage": "rerank",
@@ -2945,15 +2950,15 @@
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03090000245720148
+          "duration_ms": 0.030099996365606785
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.04810000245925039
+          "duration_ms": 0.04979999357601628
         }
       ],
-      "latency_ms": 2.19719999586232,
-      "cost_usd": 0.00013462,
+      "latency_ms": 2.002000001084525,
+      "cost_usd": 0.00213462,
       "error": null
     },
     {
@@ -2999,35 +3004,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.015700003132224083
+          "duration_ms": 0.013500000932253897
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.076299998909235
+          "duration_ms": 0.06610000127693638
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.04380000609671697
+          "duration_ms": 0.03740000101970509
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11649999942164868
+          "duration_ms": 0.10750000365078449
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.17530000332044438
+          "duration_ms": 0.0718000010238029
         },
         {
           "stage": "generate",
-          "duration_ms": 0.04000000626547262
+          "duration_ms": 0.07029999687802047
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09019999561132863
+          "duration_ms": 0.08610000077169389
         }
       ],
-      "latency_ms": 1.7205000040121377,
-      "cost_usd": 0.00015544,
+      "latency_ms": 1.4832000015303493,
+      "cost_usd": 0.00215544,
       "error": null
     },
     {
@@ -3073,35 +3078,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.014899997040629387
+          "duration_ms": 0.015099998563528061
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.08320000051753595
+          "duration_ms": 0.08119999984046444
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.03839999408228323
+          "duration_ms": 0.037999998312443495
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.1165000066976063
+          "duration_ms": 0.11010000162059441
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07439999899361283
+          "duration_ms": 0.07860000187065452
         },
         {
           "stage": "generate",
-          "duration_ms": 0.08330000127898529
+          "duration_ms": 0.033700001949910074
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.07339999865507707
+          "duration_ms": 0.05869999586138874
         }
       ],
-      "latency_ms": 1.0832999978447333,
-      "cost_usd": 0.00014286,
+      "latency_ms": 1.162699998531025,
+      "cost_usd": 0.00214286,
       "error": null
     },
     {
@@ -3147,35 +3152,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.013700002455152571
+          "duration_ms": 0.010299998393747956
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.06620000203838572
+          "duration_ms": 0.06259999645408243
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.02600000152597204
+          "duration_ms": 0.02510000194888562
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11440000525908545
+          "duration_ms": 0.11000000085914508
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0779999973019585
+          "duration_ms": 0.09059999865712598
         },
         {
           "stage": "generate",
-          "duration_ms": 0.033899996196851134
+          "duration_ms": 0.032500000088475645
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.055500000598840415
+          "duration_ms": 0.05119999696034938
         }
       ],
-      "latency_ms": 2.2086000026320107,
-      "cost_usd": 0.00012638,
+      "latency_ms": 1.9838000007439405,
+      "cost_usd": 0.00212638,
       "error": null
     },
     {
@@ -3221,35 +3226,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.01769999653333798
+          "duration_ms": 0.015600002370774746
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.1005000012810342
+          "duration_ms": 0.07759999425616115
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.032000003557186574
+          "duration_ms": 0.025699999241624027
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.10349999502068385
+          "duration_ms": 0.09989999671233818
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.08910000178730115
+          "duration_ms": 0.07440000626957044
         },
         {
           "stage": "generate",
-          "duration_ms": 0.040099999750964344
+          "duration_ms": 0.0672999958624132
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.09729999874252826
+          "duration_ms": 0.14220000593923032
         }
       ],
-      "latency_ms": 1.175500001409091,
-      "cost_usd": 0.00015632,
+      "latency_ms": 2.3437000054400414,
+      "cost_usd": 0.00215632,
       "error": null
     },
     {
@@ -3295,35 +3300,35 @@
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.020799998310394585
+          "duration_ms": 0.01809999957913533
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.09750000026542693
+          "duration_ms": 0.08240000170189887
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.041600003896746784
+          "duration_ms": 0.038100006349850446
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.11220000305911526
+          "duration_ms": 0.10789999942062423
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.0895000048330985
+          "duration_ms": 0.07569999434053898
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03399999695830047
+          "duration_ms": 0.03149999974993989
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.05299999611452222
+          "duration_ms": 0.05149999924469739
         }
       ],
-      "latency_ms": 1.0980000006384216,
-      "cost_usd": 0.00013872,
+      "latency_ms": 0.9841999999480322,
+      "cost_usd": 0.00213872,
       "error": null
     },
     {
@@ -3365,47 +3370,47 @@
       "must_include_hit_rate": 1.0,
       "dropped_sentences": 0,
       "citation_repair_attempts": 1,
-      "answer_text": "A deleted workspace can be restored by the Owner from the billing page during a 14-day grace period [retention:c0002]. After that grace period, its data is scheduled for permanent removal [retention:c0002].",
+      "answer_text": "A deleted workspace can be restored by the Owner from the billing page during a 14-day grace period [retention:c0002]. After that grace period, all of its data is scheduled for permanent removal [retention:c0002].",
       "timings": [
         {
           "stage": "embed_query",
-          "duration_ms": 0.01599999814061448
+          "duration_ms": 0.014599994756281376
         },
         {
           "stage": "retrieve_dense",
-          "duration_ms": 0.12199999764561653
+          "duration_ms": 0.08180000440916047
         },
         {
           "stage": "retrieve_lexical",
-          "duration_ms": 0.05630000669043511
+          "duration_ms": 0.052299998060334474
         },
         {
           "stage": "fuse",
-          "duration_ms": 0.12240000069141388
+          "duration_ms": 0.13190000026952475
         },
         {
           "stage": "rerank",
-          "duration_ms": 0.07660000119358301
+          "duration_ms": 0.07789999654050916
         },
         {
           "stage": "generate",
-          "duration_ms": 0.03260000084992498
+          "duration_ms": 0.03210000431863591
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.08149999484885484
+          "duration_ms": 0.07819999882485718
         },
         {
           "stage": "repair_citations",
-          "duration_ms": 0.035200006095692515
+          "duration_ms": 0.0278999941656366
         },
         {
           "stage": "verify_citations",
-          "duration_ms": 0.06620000203838572
+          "duration_ms": 0.06210000719875097
         }
       ],
-      "latency_ms": 1.2615000014193356,
-      "cost_usd": 0.00054104,
+      "latency_ms": 1.2424000015016645,
+      "cost_usd": 0.00243834,
       "error": null
     }
   ]

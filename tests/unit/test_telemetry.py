@@ -24,9 +24,30 @@ def test_price_table_estimates_and_flags_unknown_models() -> None:
     est = table.estimate([TokenUsage(model="gen", prompt_tokens=1_000, completion_tokens=500)])
     assert est.usd == pytest.approx(0.002 + 0.005)
     assert est.priced
-    est = table.estimate([TokenUsage(model="gen", prompt_tokens=1), TokenUsage(model="??")])
+    est = table.estimate(
+        [TokenUsage(model="gen", prompt_tokens=1), TokenUsage(model="??", prompt_tokens=5)]
+    )
     assert not est.priced
     assert table.estimate([]).priced
+    # A call that billed nothing (a local cross-encoder) needs no price entry.
+    assert table.estimate([TokenUsage(model="local-cross-encoder")]).priced
+
+
+def test_price_table_prefers_reported_cost_and_prices_searches() -> None:
+    table = PriceTable(
+        models={
+            "gen": ModelPrice(input_per_mtok=2.0, output_per_mtok=10.0),
+            "rerank": ModelPrice(per_search_usd=0.002),
+        }
+    )
+    reported = TokenUsage(model="gen", prompt_tokens=1_000, reported_cost_usd=0.0123)
+    searches = TokenUsage(model="rerank", search_units=3)
+    unknown_but_reported = TokenUsage(model="??", prompt_tokens=9, reported_cost_usd=0.001)
+    est = table.estimate([reported, searches, unknown_but_reported])
+    assert est.usd == pytest.approx(0.0123 + 0.006 + 0.001)
+    assert est.reported_usd == pytest.approx(0.0133)
+    assert est.priced  # a provider-reported cost needs no price-table entry
+    assert table.cost_of(TokenUsage(model="??", completion_tokens=1)) is None
 
 
 def test_price_table_loading(tmp_path: Path) -> None:

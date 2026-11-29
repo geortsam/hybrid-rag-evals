@@ -19,7 +19,8 @@ from tenacity import (
 )
 
 from hybrid_rag.config import RerankerSettings
-from hybrid_rag.providers.base import ProviderError
+from hybrid_rag.domain.models import TokenUsage
+from hybrid_rag.providers.base import ProviderError, Reranked
 
 
 def sigmoid(x: float) -> float:
@@ -67,16 +68,17 @@ class CrossEncoderReranker:
         )
         return [float(x) for x in out]
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    async def score(self, query: str, passages: Sequence[str]) -> Reranked:
+        usage = TokenUsage(model=self.name)  # in-process: nothing billed per call
         if not passages:
-            return []
+            return Reranked(scores=[], usage=usage)
         pairs = [(query, p) for p in passages]
         try:
             async with self._lock:
                 logits = await asyncio.to_thread(self._predict_logits, pairs)
         except Exception as exc:
             raise ProviderError(self.name, f"cross-encoder inference failed: {exc}") from exc
-        return [sigmoid(x) for x in logits]
+        return Reranked(scores=[sigmoid(x) for x in logits], usage=usage)
 
 
 def _retryable(exc: BaseException) -> bool:
@@ -93,7 +95,10 @@ class HttpReranker:
     - ``tei``: Hugging Face text-embeddings-inference ``POST /rerank``
       ``{"query", "texts", "raw_scores": false}`` -> ``[{"index", "score"}]`` (sigmoid applied).
     - ``cohere``: ``POST /v1/rerank`` ``{"model", "query", "documents"}`` ->
-      ``{"results": [{"index", "relevance_score"}]}`` (vLLM, Jina, Cohere).
+      ``{"results": [{"index", "relevance_score"}]}`` (vLLM, Jina, Cohere, OpenRouter).
+
+    Billed usage is read when the server reports it: OpenRouter's
+    ``usage: {"search_units", "cost"}`` or Cohere's ``meta.billed_units.search_units``.
     """
 
     def __init__(self, settings: RerankerSettings, client: httpx.AsyncClient | None = None) -> None:
@@ -103,6 +108,7 @@ class HttpReranker:
         headers = {}
         if settings.api_key:
             headers["Authorization"] = f"Bearer {settings.api_key.get_secret_value()}"
+        self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             base_url=settings.base_url, timeout=settings.timeout_s, headers=headers
         )
@@ -112,18 +118,27 @@ class HttpReranker:
         return f"http:{self._s.api_style}:{self._s.model}"
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        """Close the HTTP client, but only one this adapter created itself."""
+        if self._owns_client:
+            await self._client.aclose()
 
-    async def score(self, query: str, passages: Sequence[str]) -> list[float]:
-        if not passages:
-            return []
+    async def score(self, query: str, passages: Sequence[str]) -> Reranked:
         scores: list[float] = []
+        units = 0
+        costs: list[float | None] = []
         for start in range(0, len(passages), self._s.batch_size):
             batch = list(passages[start : start + self._s.batch_size])
-            scores.extend(await self._score_batch(query, batch))
-        return scores
+            batch_scores, batch_units, batch_cost = await self._score_batch(query, batch)
+            scores.extend(batch_scores)
+            units += batch_units
+            costs.append(batch_cost)
+        reported = None if not costs or None in costs else sum(c for c in costs if c is not None)
+        usage = TokenUsage(model=self._s.model, search_units=units, reported_cost_usd=reported)
+        return Reranked(scores=scores, usage=usage)
 
-    async def _score_batch(self, query: str, batch: list[str]) -> list[float]:
+    async def _score_batch(
+        self, query: str, batch: list[str]
+    ) -> tuple[list[float], int, float | None]:
         if self._s.api_style == "tei":
             path = "/rerank"
             body: dict[str, Any] = {"query": query, "texts": batch, "raw_scores": False}
@@ -144,8 +159,19 @@ class HttpReranker:
             items = payload if self._s.api_style == "tei" else payload["results"]
             key = "score" if self._s.api_style == "tei" else "relevance_score"
             by_index = {int(it["index"]): float(it[key]) for it in items}
+            units, cost = _billed(payload) if self._s.api_style == "cohere" else (0, None)
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             raise ProviderError(self.name, f"rerank request failed: {exc}") from exc
         if set(by_index) != set(range(len(batch))):
             raise ProviderError(self.name, "rerank response does not cover every passage")
-        return [_clamp01(by_index[i]) for i in range(len(batch))]
+        return [_clamp01(by_index[i]) for i in range(len(batch))], units, cost
+
+
+def _billed(payload: dict[str, Any]) -> tuple[int, float | None]:
+    """(search units, reported cost) from an OpenRouter- or Cohere-shaped rerank response."""
+    usage = payload.get("usage")
+    if isinstance(usage, dict) and "search_units" in usage:
+        cost = usage.get("cost")
+        return int(usage["search_units"]), float(cost) if isinstance(cost, int | float) else None
+    billed = (payload.get("meta") or {}).get("billed_units") or {}
+    return int(billed.get("search_units", 0)), None

@@ -20,8 +20,8 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 229 tests (215 offline in about 5 s,
-plus 14 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 248 tests (232 offline in about 5 s,
+plus 16 against a real Postgres).
 
 ---
 
@@ -151,7 +151,7 @@ src/hybrid_rag/
 ├── retrieval/               RRF (pure function) · HybridRetriever with fail-open/fail-closed policy
 ├── generation/              prompt assembly · abstention gate · citation verifier · answerer · fake LLMs
 ├── providers/               embedding / rerank / chat protocols + OpenAI-compat, Anthropic, cross-encoder
-├── observability/           structlog JSON logging · per-stage timing · cost from a price table
+├── observability/           structlog JSON logging · per-stage timing · provider-reported or table cost
 ├── api/                     app factory · DI container · middleware · error mapping · routes
 └── evals/                   dataset integrity · metrics · groundedness · cassettes · runner · reports
 evals/
@@ -173,7 +173,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 215 tests, offline, ~5 s
+pytest                                              # 232 tests, offline, ~5 s
 hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml
 ```
 
@@ -290,8 +290,11 @@ How the citation verifier treats model output:
   of these.
 - Before anything is removed, the model gets **one repair call**
   (`citation_repair_attempts=1`). It sees its own answer and the list of uncited sentences,
-  and is asked to cite or delete each one. The reply goes through the same check, and it is
-  used only if it is still an answer and drops fewer sentences. An explicit refusal is never
+  and is asked to cite or delete each one. To keep it cheap, the call resends only the
+  passages the answer already cites plus the top two (`citation_repair_extra_sources=2`), and
+  only those passages count as valid citations in the reply. The reply goes through the same
+  check, and it is used only if it is still an answer and drops fewer sentences. An explicit
+  refusal is never
   "repaired". If the repair call fails, the already-verified answer is served instead of an
   error. The dropped sentences are not returned to API clients, because they are unverified
   text.
@@ -464,12 +467,13 @@ Sources: [`openrouter-*.json`](evals/baselines) (replayed reports),
 | False abstention rate | 0.000 | 0.000 | 0.000 |
 | Latency p50 / p95, live | 1.84 s / 3.41 s | 1.63 s / 2.98 s | 0.94 s / 1.57 s |
 | ↳ `generate` p50 | 1.02 s | 0.78 s | 0.21 s |
-| Token cost per question | $0.0029 | $0.00015 | $0.00004 |
+| Cost per question, all calls | $0.0047 | $0.0021 | $0.0020 |
+| ↳ rerank share | 42% | 93% | 98% |
 | Gate | passed | passed | passed |
 
 Two stages are identical for every model. In the live runs (one desktop, 4 questions in
 flight), `embed_query` took about 380 ms at p50 and `rerank` about 380 ms. Everything in this
-section cost **$1.43** of OpenRouter credit, measured on the key's usage counter. That covers
+section cost **$1.53** of OpenRouter credit, measured on the key's usage counter. That covers
 smoke tests, the calibration recordings, the citation-repair experiments and five rounds of
 live runs.
 
@@ -516,10 +520,15 @@ What the numbers show:
   | Answers that needed a repair call | 10% · 5% · 15% | 5% · 7.5% · 7.5% | 2.5% · 2.5% · 2.5% |
 
   Llama's one remaining miss (`refund-destination`) is also a dropped sentence. Its repair
-  deleted the sentence instead of citing it, which the rules allow. A repair resends the whole
-  prompt, so it costs about one more generation, roughly +10–15% tokens for Sonnet. It also
-  shows in the tail: Sonnet's p95 was 3.4 s in the live run where 15% of answers needed one,
-  against 2.4 s without repairs.
+  deleted the sentence instead of citing it, which the rules allow.
+
+  A repair resends only the passages the answer cites plus the top two retrieved, not the
+  whole context. That cut repair prompt tokens by 47%: for Sonnet, 1,358 → 738 against 1,172
+  for a first answer. Re-running all nine recordings with the trimmed repair gave identical
+  metrics, with drops at zero and the same answer-fact, groundedness and citation-precision
+  scores. Repairs still show in the tail: Sonnet's p95 was 3.4 s in the live run where 15% of
+  answers needed one, against 2.4 s without repairs. That run used full-context repairs, so
+  trimmed ones should cost a little less.
 
   **A stricter prompt was tried first and not shipped.** It spelled out "one citation per
   sentence, no bare Yes/No" and avoided most drops at the source. But it made Llama 3.1 8B
@@ -541,9 +550,10 @@ What the numbers show:
 - **The network hops and the reranker dominate latency and cost.** Embedding the query and
   reranking take about 0.76 s before generation starts. That is roughly 40% of Sonnet's p50 and
   80% of Llama's, so hosting the embedder and reranker next to the API is the biggest latency
-  lever. Rerank is billed per search, about $0.0017 each as measured on the key. That is 11×
-  Haiku's and 45× Llama's generation cost per question, and the report's token-based
-  `total_cost_usd` does not include it.
+  lever. Rerank is billed per search: OpenRouter reports $0.002 per call. That is 42% of
+  Sonnet's cost per question and over 90% of Haiku's and Llama's, so for a small generator the
+  reranker *is* the bill. Before you pick a cheaper LLM, check whether a self-hosted
+  cross-encoder would save more.
 
 [`evals/configs/local-ollama.yaml`](evals/configs/local-ollama.yaml) runs the same pipeline on
 fully local models (`nomic-embed-text`, `ms-marco-MiniLM-L-6-v2`, `llama3.1:8b`). No numbers are
@@ -570,13 +580,24 @@ that matter most:
 | `HRAG_GENERATION__MAX_CONTEXT_TOKENS` / `MAX_CONTEXT_CHUNKS` | 3000 / 8 | Prompt budget. |
 | `HRAG_GENERATION__UNCITED_SENTENCE_POLICY` | `drop` | `reject` for zero tolerance. |
 | `HRAG_GENERATION__CITATION_REPAIR_ATTEMPTS` | `1` | Re-cite calls before uncited sentences are dropped; `0` disables. |
+| `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
 | `HRAG_CHUNKING__TOKENIZER` | `cl100k_base` | `regex` is exact and offline. tiktoken downloads its BPE file on first use, so bake it into images via `TIKTOKEN_CACHE_DIR`. |
 
-Costs come from [`config/pricing.yaml`](config/pricing.yaml) (USD per 1M tokens). No cloud
-prices are shipped, because they change. Models missing from the table are reported as
-`priced: false`, never as $0.
+Every model call records its usage: tokens, plus rerank *search units* for per-search
+pricing. When a provider reports the billed cost of a call (OpenRouter does, in
+`usage.cost`), that figure is used as is. Otherwise cost comes from
+[`config/pricing.yaml`](config/pricing.yaml): USD per 1M tokens and per search unit, with a
+date and source for each price.
+- A billable call whose model is missing from the table is reported as `priced: false`,
+  never as $0.
+- A call that billed nothing, such as a local cross-encoder, needs no entry.
+- With bring-your-own-key routing, the reported figure is incomplete, so the table is used
+  instead.
+
+Reports break spend down by model (`cost_by_model_usd`). Requests and logs separate the
+provider-reported part from the estimate (`cost.reported_usd`).
 
 ---
 
@@ -586,13 +607,13 @@ Logs are one JSON object per line on stdout, and every event during a request ca
 `request_id`:
 
 ```json
-{"event": "query.completed", "request_id": "c0ffee…", "question_len": 28, "question_sha256": "94ab7162d689c132",
- "abstained": false, "abstention_reason": null, "confidence": 0.75, "degraded": [], "n_candidates": 5, "n_context": 5, "n_citations": 1,
- "latency_ms": {"total": 1.119, "embed_query": 0.076, "retrieve_dense": 0.152, "retrieve_lexical": 0.03, "fuse": 0.047, "rerank": 0.049, "generate": 0.154, "verify_citations": 0.266},
- "tokens": {"fake-hashing": {"prompt": 6, "completion": 0}, "fake-extractive": {"prompt": 297, "completion": 26}},
- "cost_usd": 0.0, "cost_priced": true,
- "verification": {"clean": true, "kept": 2, "dropped": 0, "removed_citations": 0, "model_abstained": false, "finish_reason": "stop"},
- "level": "info", "timestamp": "2026-11-29T02:37:18.654Z"}
+{"event": "query.completed", "request_id": "cdb352a4…", "question_len": 30, "question_sha256": "1cb4dd6866242d3e",
+ "abstained": false, "abstention_reason": null, "confidence": 0.75, "degraded": [], "n_candidates": 8, "n_context": 8, "n_citations": 2,
+ "latency_ms": {"total": 2.041, "embed_query": 0.061, "retrieve_dense": 0.438, "retrieve_lexical": 0.03, "fuse": 0.107, "rerank": 0.289, "generate": 0.23, "verify_citations": 0.354},
+ "tokens": {"fake-hashing": {"prompt": 6, "completion": 0}, "fake-overlap": {"prompt": 0, "completion": 0}, "fake-extractive": {"prompt": 479, "completion": 27}},
+ "cost_usd": 0.0, "cost_reported_usd": 0.0, "cost_priced": true,
+ "verification": {"clean": true, "kept": 2, "dropped": 0, "removed_citations": 0, "model_abstained": false, "finish_reason": "stop", "repair_attempts": 0, "repaired": false},
+ "level": "info", "timestamp": "2026-11-29T13:33:48.512Z"}
 ```
 
 Other events include `http.request` (method, path, status, duration), `ingest.completed`,
@@ -616,6 +637,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | RRF | Exact scores, weights, deterministic ties, duplicate handling, items in both lists beating items in one. |
 | BM25 | Hand-computed scores, IDF, removals keeping statistics consistent. |
 | Stores | One **contract suite** run against both backends: replace semantics, cascades, filters, queries that look like query syntax, and dimension guards. Postgres rankings are also checked against the in-memory backend as an oracle. |
+| BM25 parity | On all 46 golden questions, ParadeDB and the in-memory index agree on the top-1 lexical hit 100% of the time and share 94.8% of the top 5 and 98.3% of the top 10. The full offline eval on Postgres produces the same summary and the same 46 answers as in memory. Thresholds sit just below these numbers, so an image upgrade that changes rankings fails. |
 | Retrieval | Score lineage, filters, weights, dense outage (continue on BM25), reranker outage (confidence 0), storage errors not swallowed. |
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
@@ -624,6 +646,11 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, types and tests on
 Python 3.11–3.13, the Postgres suite, and the offline eval gate, publishing the report to the
 job summary.
+
+The database image is pinned by digest: ParadeDB 0.27.1 on PostgreSQL 18.7, with pg_search
+0.27.1 and pgvector 0.8.6. The pin lives in `docker-compose.yml` and in the Postgres test
+fixtures, and a unit test fails if the two differ. To upgrade, change both and run
+`pytest -m pg`; the parity tests show whether rankings moved.
 
 ---
 
@@ -663,14 +690,8 @@ job summary.
   switch) is not built yet.
 - The golden set saturates with real models: retrieval and abstention both score 1.000. A
   larger, harder dataset with a held-out split for threshold calibration comes next.
-- Citation repair costs one extra generation, on the 2.5–15% of answers that need it. A
-  cheaper repair would send only the affected sentences and their sources, not the whole
-  prompt.
 - Lexical groundedness cannot judge paraphrase, inference or negation. Use `llm_judge` with a
   recorded cassette when that matters. NLI-based scoring is a natural next step.
-- Per-search reranker pricing is not in the cost estimate, which counts tokens only.
-- BM25 parity between backends is close, not exact: ParadeDB quantises document lengths and
-  tokenises slightly differently. Top results match on the test corpus.
 - Ingestion is synchronous per request. For large corpora, move it to a queue.
 
 ---

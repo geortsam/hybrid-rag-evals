@@ -5,7 +5,7 @@ exact citation token the model must emit, so the model never has to construct an
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from hybrid_rag.domain.models import ABSTENTION_MESSAGE, ScoredChunk
@@ -36,6 +36,7 @@ _QUESTION = re.compile(r"^Question: (?P<q>.*)\Z", re.MULTILINE | re.DOTALL)
 class Prompt:
     messages: tuple[ChatMessage, ...]
     context: tuple[ScoredChunk, ...]
+    question: str
 
     @property
     def context_keys(self) -> frozenset[str]:
@@ -93,6 +94,7 @@ def build_prompt(question: str, context: Sequence[ScoredChunk]) -> Prompt:
             ChatMessage(role="user", content=user),
         ),
         context=tuple(context),
+        question=question.strip(),
     )
 
 
@@ -105,10 +107,23 @@ before the closing punctuation. Delete any sentence that no source supports, and
 facts that are not in the sources. Reply with the rewritten answer only."""
 
 
+def repair_context(
+    context: Sequence[ScoredChunk], cited: Collection[str], extra: int
+) -> tuple[ScoredChunk, ...]:
+    """Passages a repair call needs: those the answer already cites, plus the ``extra``
+    top-ranked ones, in their original order.
+
+    Uncited sentences almost always restate a passage cited next to them, so resending the
+    whole context mostly pays for tokens the model does not use.
+    """
+    return tuple(c for i, c in enumerate(context) if i < extra or c.chunk.key in cited)
+
+
 def build_repair_messages(
     prompt: Prompt, raw_answer: str, uncited: Sequence[str]
 ) -> tuple[ChatMessage, ...]:
-    """The original conversation plus the model's answer and a request to re-cite it."""
+    """``prompt`` (usually trimmed by :func:`repair_context`) plus the model's answer and a
+    request to re-cite it."""
     bullets = "\n".join(f"- {s}" for s in uncited)
     return (
         *prompt.messages,

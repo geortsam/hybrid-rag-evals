@@ -110,7 +110,13 @@ async def test_tei_reranker_maps_scores_by_index() -> None:
         )
     )
     rr = http_reranker("tei")
-    assert await rr.score("q", ["a", "b"]) == [0.2, 0.9]
+    out = await rr.score("q", ["a", "b"])
+    assert out.scores == [0.2, 0.9]
+    assert (out.usage.model, out.usage.search_units, out.usage.reported_cost_usd) == (
+        "bge",
+        0,
+        None,
+    )
     assert json.loads(route.calls[0].request.content) == {
         "query": "q",
         "texts": ["a", "b"],
@@ -130,7 +136,7 @@ async def test_cohere_style_reranker_batches_and_clamps() -> None:
 
     route = respx.post("http://rr/v1/rerank").mock(side_effect=respond)
     rr = http_reranker("cohere", batch_size=2)
-    assert await rr.score("q", ["a", "b", "c"]) == [0.5, 0.5, 1.0]
+    assert (await rr.score("q", ["a", "b", "c"])).scores == [0.5, 0.5, 1.0]
     assert route.call_count == 2
 
 
@@ -142,7 +148,7 @@ async def test_http_reranker_retries_transient_errors_only() -> None:
             httpx.Response(200, json=[{"index": 0, "score": 0.7}]),
         ]
     )
-    assert await http_reranker("tei", max_retries=2).score("q", ["a"]) == [0.7]
+    assert (await http_reranker("tei", max_retries=2).score("q", ["a"])).scores == [0.7]
     assert route.call_count == 2
 
     respx.post("http://rr/rerank").mock(return_value=httpx.Response(400))
@@ -180,9 +186,74 @@ async def test_hashing_embedder_is_deterministic_normalised_and_fuzzy() -> None:
 
 async def test_overlap_reranker() -> None:
     rr = OverlapReranker()
-    assert await rr.score("refund days", ["Refunds take 5 days", "refund in 30 days", "x"]) == [
-        0.5,
-        1.0,
-        0.0,
-    ]
-    assert await rr.score("the of", ["anything"]) == [0.0]
+    out = await rr.score("refund days", ["Refunds take 5 days", "refund in 30 days", "x"])
+    assert out.scores == [0.5, 1.0, 0.0]
+    assert not out.usage.billable
+    assert (await rr.score("the of", ["anything"])).scores == [0.0]
+
+
+@respx.mock
+async def test_cohere_style_reranker_reads_billed_usage() -> None:
+    def openrouter(request: httpx.Request) -> httpx.Response:
+        docs = json.loads(request.content)["documents"]
+        results = [{"index": i, "relevance_score": 0.5} for i in range(len(docs))]
+        return httpx.Response(
+            200, json={"results": results, "usage": {"search_units": 1, "cost": 0.002}}
+        )
+
+    respx.post("http://rr/v1/rerank").mock(side_effect=openrouter)
+    out = await http_reranker("cohere", batch_size=2).score("q", ["a", "b", "c"])
+    assert out.usage.model == "bge"
+    assert out.usage.search_units == 2  # two batches, one search unit each
+    assert out.usage.reported_cost_usd == pytest.approx(0.004)
+
+
+@respx.mock
+async def test_cohere_native_billed_units_and_missing_cost() -> None:
+    respx.post("http://rr/v1/rerank").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "results": [{"index": 0, "relevance_score": 0.9}],
+                "meta": {"billed_units": {"search_units": 1}},
+            },
+        )
+    )
+    out = await http_reranker("cohere").score("q", ["a"])
+    assert (out.usage.search_units, out.usage.reported_cost_usd) == (1, None)
+
+
+async def test_openai_embedder_sums_reported_cost_only_when_every_batch_reports_it() -> None:
+    class CostingStub(StubEmbeddings):
+        def __init__(self, costs: list[Any]) -> None:
+            super().__init__(dims=8)
+            self.costs = costs
+
+        async def create(self, *, model: str, input: Sequence[str], encoding_format: str) -> Any:
+            resp = await super().create(model=model, input=input, encoding_format=encoding_format)
+            resp.usage.cost = self.costs[len(self.batches) - 1]
+            return resp
+
+    full = await make_embedder(CostingStub([1e-6, 2e-6]), batch_size=2).embed_documents(
+        ["a", "b", "c"]
+    )
+    assert full.usage.reported_cost_usd == pytest.approx(3e-6)
+    partial = await make_embedder(CostingStub([1e-6, None]), batch_size=2).embed_documents(
+        ["a", "b", "c"]
+    )
+    assert partial.usage.reported_cost_usd is None  # fall back to the price table
+
+
+async def test_http_reranker_closes_only_its_own_client() -> None:
+    owned = HttpReranker(RerankerSettings(kind="http", base_url="http://rr"))
+    await owned.aclose()
+    assert owned._client.is_closed
+    shared = httpx.AsyncClient(base_url="http://rr")
+    await http_reranker_with(shared).aclose()
+    assert not shared.is_closed
+    await shared.aclose()
+
+
+def http_reranker_with(client: httpx.AsyncClient) -> HttpReranker:
+    s = RerankerSettings(kind="http", base_url="http://rr", api_style="cohere", model="bge")
+    return HttpReranker(s, client=client)

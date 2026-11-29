@@ -331,19 +331,39 @@ class StageTiming(DomainModel):
 
 
 class TokenUsage(DomainModel):
+    """What one model call (or batch of calls) consumed, as the provider counted it."""
+
     model: str
     prompt_tokens: NonNegativeInt = 0
     completion_tokens: NonNegativeInt = 0
+    search_units: NonNegativeInt = Field(
+        default=0, description="Billed rerank searches, for per-search pricing (Cohere-style)."
+    )
+    reported_cost_usd: NonNegativeFloat | None = Field(
+        default=None,
+        description="Cost the provider reported for these calls (e.g. OpenRouter `usage.cost`). "
+        "Preferred over the price table when present.",
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
 
+    @property
+    def billable(self) -> bool:
+        """False for calls that consumed nothing billable, such as a local cross-encoder."""
+        return bool(self.total_tokens or self.search_units or self.reported_cost_usd)
+
 
 class CostEstimate(DomainModel):
     usd: NonNegativeFloat
-    priced: bool = Field(description="False when the model is missing from the pricing table.")
+    priced: bool = Field(description="False when a billable model is missing from the price table.")
+    reported_usd: NonNegativeFloat = Field(
+        default=0.0,
+        description="Part of `usd` that providers reported directly; the rest is estimated "
+        "from the price table.",
+    )
 
 
 class QueryTrace(DomainModel):
