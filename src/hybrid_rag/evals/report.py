@@ -126,6 +126,8 @@ def render_markdown(report: EvalReport, *, max_failures: int = 15) -> str:
         f"| Groundedness | {_f(s.groundedness)} |",
         f"| Citation precision | {_f(s.citation_precision)} |",
         f"| Answer fact hit rate (must_include) | {_f(s.must_include_hit_rate)} |",
+        f"| Answers that lost an uncited sentence | {_f(s.dropped_sentence_rate)} |",
+        f"| Answers that needed a citation repair call | {_f(s.citation_repair_rate)} |",
         f"| Abstention accuracy | {_f(s.abstention.accuracy)} |",
         f"| Abstention precision / recall | {_f(s.abstention.precision)} / "
         f"{_f(s.abstention.recall)} |",

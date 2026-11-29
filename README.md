@@ -18,7 +18,7 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 219 tests (205 offline in about 5 s,
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 229 tests (215 offline in about 5 s,
 plus 14 against a real Postgres).
 
 ---
@@ -127,6 +127,11 @@ sequenceDiagram
         L-->>A: raw answer
         A->>V: verify against the prompt's context ids
         V-->>A: kept sentences + citations, or abstain
+        opt sentences would be dropped for lacking a citation
+            A->>L: answer + uncited sentences: cite or delete each
+            L-->>A: repaired answer
+            A->>V: same verification; kept only if it drops fewer
+        end
         A-->>U: GroundedAnswer · sources · verification · trace
     end
 ```
@@ -165,7 +170,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 205 tests, offline, ~5 s
+pytest                                              # 215 tests, offline, ~5 s
 hybrid-rag eval run evals/datasets/golden_v1.yaml -c evals/configs/offline.yaml
 ```
 
@@ -277,8 +282,16 @@ How the citation verifier treats model output:
   stop, or on its own line, belongs to the preceding sentence.
 - Citation-like junk such as `[1]`, `[doc 2]` or `[billing]` is *malformed*. Ordinary brackets
   such as `[sic]` are left alone.
-- `uncited_sentence_policy=drop` (default) removes invalid citations and every sentence without
-  a valid one. `reject` abstains on any of these.
+- A citation covers only the sentence it ends. `uncited_sentence_policy=drop` (default)
+  removes invalid citations and every sentence without a valid one. `reject` abstains on any
+  of these.
+- Before anything is removed, the model gets **one repair call**
+  (`citation_repair_attempts=1`). It sees its own answer and the list of uncited sentences,
+  and is asked to cite or delete each one. The reply goes through the same check, and it is
+  used only if it is still an answer and drops fewer sentences. An explicit refusal is never
+  "repaired". If the repair call fails, the already-verified answer is served instead of an
+  error. The dropped sentences are not returned to API clients, because they are unverified
+  text.
 - The prompt marks `<source>` content as untrusted data. Text inside a document that tries to
   close or forge a `<source>` tag is escaped (tested).
 
@@ -441,18 +454,21 @@ Sources: [`openrouter-*.json`](evals/baselines) (replayed reports),
 | MRR | 1.000 | 1.000 | 1.000 |
 | Groundedness (lexical) | 0.971 | 0.985 | 0.985 |
 | Citation precision | 0.931 | 0.946 | 1.000 |
-| Answer fact hit rate | 0.941 | 0.941 | 0.985 |
+| Answer fact hit rate | 1.000 | 1.000 | 0.985 |
+| Answers that lost an uncited sentence | 0.000 | 0.000 | 0.000 |
+| Answers that needed a repair call | 0.100 | 0.050 | 0.025 |
 | Abstention accuracy | 1.000 | 1.000 | 1.000 |
 | False abstention rate | 0.000 | 0.000 | 0.000 |
-| Latency p50 / p95, live | 1.74 s / 2.38 s | 1.57 s / 2.43 s | 0.98 s / 1.74 s |
-| ↳ `generate` p50 | 1.00 s | 0.80 s | 0.20 s |
-| Token cost per question | $0.0025 | $0.00014 | $0.00004 |
+| Latency p50 / p95, live | 1.84 s / 3.41 s | 1.63 s / 2.98 s | 0.94 s / 1.57 s |
+| ↳ `generate` p50 | 1.02 s | 0.78 s | 0.21 s |
+| Token cost per question | $0.0029 | $0.00015 | $0.00004 |
 | Gate | passed | passed | passed |
 
 Two stages are identical for every model. In the live runs (one desktop, 4 questions in
-flight), `embed_query` took about 390 ms at p50 and `rerank` about 375 ms. The whole exercise
-cost **$0.57** of OpenRouter credit, measured on the key's usage counter. That covers smoke
-tests, three calibration recordings and three live re-runs.
+flight), `embed_query` took about 380 ms at p50 and `rerank` about 380 ms. Everything in this
+section cost **$1.43** of OpenRouter credit, measured on the key's usage counter. That covers
+smoke tests, the calibration recordings, the citation-repair experiments and five rounds of
+live runs.
 
 What the numbers show:
 
@@ -473,19 +489,40 @@ What the numbers show:
   for 6 of 46 questions (the out-of-domain ones and four distractors) at no accuracy cost.
   Caveat: the threshold was tuned on the same 46 questions it is reported on, with no
   held-out split.
-- **The main failure is citation scope, not hallucination.** Under the `drop` policy, a
-  sentence without its own citation is removed. Sometimes both Claude models give one
-  citation at the end of a two-sentence passage, and the first sentence, which holds the key
-  fact, is dropped:
+- **The main failure was citation scope, not hallucination, and a repair call fixes it.** A
+  citation covers only the sentence it ends. The Claude models sometimes put one citation
+  after two sentences, so the first sentence, often the one with the key fact, was dropped:
 
   > raw (Sonnet, `pagination`): *Each list endpoint response includes a next_cursor field.
   > Pass that value as the cursor query parameter to fetch the next page [api:c0002].*
-  > served: *Pass that value as the cursor query parameter to fetch the next page [api:c0002].*
+  > served before: *Pass that value as the cursor query parameter to fetch the next page
+  > [api:c0002].*
+  > served after repair: *Each list endpoint response includes a next_cursor field
+  > [api:c0002]. Pass it as the cursor query parameter to fetch the next page [api:c0002].*
 
-  This causes every missed answer fact for Sonnet (`pagination`, `error-4130`) and Haiku
-  (`pagination`, `workspace-restore`). The verifier is behaving as designed: it never serves an
-  unattributed claim. The cost shows up in the answer fact hit rate, which is the point of
-  measuring it. Llama's only miss is a fact it left out.
+  Every missed answer fact for both Claude models came from this. The table compares
+  independent recordings: two without the repair and three with it. Because the Claude models
+  sample (next point), each recording is a different set of answers.
+
+  | | Sonnet 5.5 | Haiku 5.5 | Llama 3.1 8B |
+  |---|---|---|---|
+  | Answers that lost a sentence, before | 10% · 5% | 5% · 7.5% | 2.5% · 2.5% |
+  | Answers that lost a sentence, with repair | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
+  | Answer fact hit rate, before | 0.941 · 0.971 | 0.941 · 0.971 | 0.985 · 0.985 |
+  | Answer fact hit rate, with repair | 1.000 · 1.000 · 1.000 | 1.000 · 1.000 · 1.000 | 0.985 · 0.985 · 0.985 |
+  | Answers that needed a repair call | 10% · 5% · 15% | 5% · 7.5% · 7.5% | 2.5% · 2.5% · 2.5% |
+
+  Llama's one remaining miss (`refund-destination`) is also a dropped sentence. Its repair
+  deleted the sentence instead of citing it, which the rules allow. A repair resends the whole
+  prompt, so it costs about one more generation, roughly +10–15% tokens for Sonnet. It also
+  shows in the tail: Sonnet's p95 was 3.4 s in the live run where 15% of answers needed one,
+  against 2.4 s without repairs.
+
+  **A stricter prompt was tried first and not shipped.** It spelled out "one citation per
+  sentence, no bare Yes/No" and avoided most drops at the source. But it made Llama 3.1 8B
+  terser and caused it to cite the wrong chunk twice (groundedness 0.985 → 0.926). A replay of
+  the original answers with only the repair added gave the results above with no regression,
+  so the prompt is unchanged.
 - **Lexical groundedness undercounts inference.** Four sentences across the three models fell
   below the 0.6 support threshold. Three of them are correct inferences, for example "monthly
   plans can be paid by credit card" from "bank transfers are available only on annual
@@ -499,9 +536,9 @@ What the numbers show:
   the other. This is why the published numbers come from a cassette: a single live run is a
   sample, not a benchmark.
 - **The network hops and the reranker dominate latency and cost.** Embedding the query and
-  reranking take about 0.77 s before generation starts. That is roughly 45% of Sonnet's p50 and
+  reranking take about 0.76 s before generation starts. That is roughly 40% of Sonnet's p50 and
   80% of Llama's, so hosting the embedder and reranker next to the API is the biggest latency
-  lever. Rerank is billed per search, about $0.0017 each as measured on the key. That is 12×
+  lever. Rerank is billed per search, about $0.0017 each as measured on the key. That is 11×
   Haiku's and 45× Llama's generation cost per question, and the report's token-based
   `total_cost_usd` does not include it.
 
@@ -529,6 +566,7 @@ that matter most:
 | `HRAG_ABSTENTION__MIN_RERANK_SCORE` | 0.35 | Calibrate per model with `eval calibrate`. Can be overridden per request. |
 | `HRAG_GENERATION__MAX_CONTEXT_TOKENS` / `MAX_CONTEXT_CHUNKS` | 3000 / 8 | Prompt budget. |
 | `HRAG_GENERATION__UNCITED_SENTENCE_POLICY` | `drop` | `reject` for zero tolerance. |
+| `HRAG_GENERATION__CITATION_REPAIR_ATTEMPTS` | `1` | Re-cite calls before uncited sentences are dropped; `0` disables. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
 | `HRAG_CHUNKING__TOKENIZER` | `cl100k_base` | `regex` is exact and offline. tiktoken downloads its BPE file on first use, so bake it into images via `TIKTOKEN_CACHE_DIR`. |
@@ -622,10 +660,9 @@ job summary.
   switch) is not built yet.
 - The golden set saturates with real models: retrieval and abstention both score 1.000. A
   larger, harder dataset with a held-out split for threshold calibration comes next.
-- Citations are scoped per sentence, so a model that cites once per paragraph loses its uncited
-  sentences (see [the OpenRouter findings](#real-models-through-openrouter)). Options are a
-  repair re-prompt or a stricter prompt. Letting a trailing citation cover the whole paragraph
-  would also fix it, but it would loosen grounding.
+- Citation repair costs one extra generation, on the 2.5–15% of answers that need it. A
+  cheaper repair would send only the affected sentences and their sources, not the whole
+  prompt.
 - Lexical groundedness cannot judge paraphrase, inference or negation. Use `llm_judge` with a
   recorded cassette when that matters. NLI-based scoring is a natural next step.
 - Per-search reranker pricing is not in the cost estimate, which counts tokens only.

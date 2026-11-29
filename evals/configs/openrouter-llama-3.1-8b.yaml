@@ -39,7 +39,8 @@ settings:
   # three models; 0.15 is the middle of that plateau and skips 13% of LLM calls.
   abstention: { min_rerank_score: 0.15, min_supporting_chunks: 1 }
   generation:
-    { max_context_tokens: 3000, max_context_chunks: 8, uncited_sentence_policy: drop }
+    { max_context_tokens: 3000, max_context_chunks: 8, uncited_sentence_policy: drop,
+      citation_repair_attempts: 1 }
 
 eval:
   mode: replay

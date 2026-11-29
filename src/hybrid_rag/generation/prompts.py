@@ -96,6 +96,27 @@ def build_prompt(question: str, context: Sequence[ScoredChunk]) -> Prompt:
     )
 
 
+REPAIR_INSTRUCTION = """These sentences in your answer have no citation of their own, so they \
+would be removed:
+{sentences}
+
+Rewrite your answer so that every sentence ends with the id of the source that supports it, \
+before the closing punctuation. Delete any sentence that no source supports, and do not add \
+facts that are not in the sources. Reply with the rewritten answer only."""
+
+
+def build_repair_messages(
+    prompt: Prompt, raw_answer: str, uncited: Sequence[str]
+) -> tuple[ChatMessage, ...]:
+    """The original conversation plus the model's answer and a request to re-cite it."""
+    bullets = "\n".join(f"- {s}" for s in uncited)
+    return (
+        *prompt.messages,
+        ChatMessage(role="assistant", content=raw_answer),
+        ChatMessage(role="user", content=REPAIR_INSTRUCTION.format(sentences=bullets)),
+    )
+
+
 def parse_user_message(content: str) -> tuple[str, list[tuple[str, str]]]:
     """Inverse of :func:`build_prompt` for the user turn: (question, [(key, text)])."""
     m = _QUESTION.search(content)

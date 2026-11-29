@@ -78,7 +78,7 @@ async def test_threshold_override_lets_the_model_decide(retriever: HybridRetriev
 
 async def test_hallucinated_citations_abstain(retriever: HybridRetriever) -> None:
     llm = ScriptedLLM(["Refunds are instant [refunds:c0042]."])
-    out = await make(retriever, llm).answer(ANSWERABLE)
+    out = await make(retriever, llm, citation_repair_attempts=0).answer(ANSWERABLE)
     assert out.answer.abstention_reason is AbstentionReason.CITATION_VERIFICATION_FAILED
     assert out.verification is not None
     assert out.verification.statuses == {"refunds:c0042": CitationStatus.NOT_IN_CONTEXT}
@@ -95,7 +95,10 @@ async def test_citing_a_stored_chunk_that_was_not_in_the_prompt_is_rejected(
             f"Refunds go to the original method [{top}]. Laptops arrive day one [onboarding:c0000]."
         )
 
-    out = await make(retriever, ScriptedLLM(respond), max_context_tokens=64).answer(ANSWERABLE)
+    answerer = make(
+        retriever, ScriptedLLM(respond), max_context_tokens=64, citation_repair_attempts=0
+    )
+    out = await answerer.answer(ANSWERABLE)
     assert not out.answer.abstained
     assert "Laptops" not in out.answer.text
     assert out.verification is not None
@@ -104,7 +107,8 @@ async def test_citing_a_stored_chunk_that_was_not_in_the_prompt_is_rejected(
 
 async def test_reject_policy_from_settings(retriever: HybridRetriever) -> None:
     llm = ScriptedLLM(["Refunds go back to the card [billing:c0000]. Probably within a week."])
-    out = await make(retriever, llm, uncited_sentence_policy="reject").answer(ANSWERABLE)
+    answerer = make(retriever, llm, uncited_sentence_policy="reject", citation_repair_attempts=0)
+    out = await answerer.answer(ANSWERABLE)
     assert out.answer.abstention_reason is AbstentionReason.CITATION_VERIFICATION_FAILED
 
 
@@ -112,7 +116,7 @@ async def test_truncated_generation_is_reported(retriever: HybridRetriever) -> N
     llm = ScriptedLLM(
         ["Refunds go back to the card [billing:c0000]. And then"], finish_reason="length"
     )
-    out = await make(retriever, llm).answer(ANSWERABLE)
+    out = await make(retriever, llm, citation_repair_attempts=0).answer(ANSWERABLE)
     assert out.verification is not None and out.verification.finish_reason == "length"
     assert out.answer.text == "Refunds go back to the card [billing:c0000]."
 
@@ -149,3 +153,102 @@ async def test_generation_concurrency_is_bounded(retriever: HybridRetriever) -> 
     assert llm.peak == 2
     assert all(not o.answer.abstained for o in outs)
     assert all(not o.trace.cost.priced for o in outs)  # "slow" is not in the price table
+
+
+# ------------------------------------------------------------------ citation repair ---
+
+SPLIT = "Refunds are handled by billing. They go to the original payment method [billing:c0000]."
+FIXED = (
+    "Refunds are handled by billing [billing:c0000]. "
+    "They go to the original payment method [billing:c0000]."
+)
+DROPPED = "They go to the original payment method [billing:c0000]."
+
+
+async def test_uncited_sentences_are_repaired(retriever: HybridRetriever) -> None:
+    llm = ScriptedLLM([SPLIT, FIXED])
+    out = await make(retriever, llm).answer(ANSWERABLE)
+    assert out.answer.text == FIXED
+    v = out.verification
+    assert v is not None and v.repaired and v.repair_attempts == 1
+    assert v.dropped_sentences == 0 and v.clean
+    repair = llm.calls[1]
+    assert [m.role for m in repair] == ["system", "user", "assistant", "user"]
+    assert repair[:2] == llm.calls[0] and repair[2].content == SPLIT
+    assert "- Refunds are handled by billing." in repair[3].content
+    assert "They go to" not in repair[3].content  # only the uncited sentence is listed
+    stages = [t.stage for t in out.trace.timings]
+    assert stages.count(Stage.REPAIR_CITATIONS) == 1 and stages.count(Stage.VERIFY_CITATIONS) == 2
+    assert sum(1 for u in out.trace.usage if u.model == "fake-scripted") == 2
+
+
+@pytest.mark.parametrize(
+    "repair",
+    [
+        "Insufficient evidence in the provided documents",  # would turn an answer into a refusal
+        "Billing handles refunds. They go back to the card [billing:c0000].",  # no fewer drops
+    ],
+)
+async def test_a_repair_that_is_not_better_is_discarded(
+    retriever: HybridRetriever, repair: str
+) -> None:
+    out = await make(retriever, ScriptedLLM([SPLIT, repair])).answer(ANSWERABLE)
+    assert out.answer.text == DROPPED
+    v = out.verification
+    assert v is not None and v.repair_attempts == 1 and not v.repaired
+    assert v.dropped_sentences == 1
+
+
+async def test_a_failed_repair_call_serves_the_verified_answer(retriever: HybridRetriever) -> None:
+    llm = ScriptedLLM([SPLIT])  # the repair call raises ProviderError: responses exhausted
+    out = await make(retriever, llm).answer(ANSWERABLE)
+    assert out.answer.text == DROPPED
+    assert out.verification is not None
+    assert out.verification.repair_attempts == 1 and not out.verification.repaired
+
+
+async def test_repair_runs_only_when_sentences_would_be_dropped(
+    retriever: HybridRetriever,
+) -> None:
+    clean = ScriptedLLM([DROPPED])
+    await make(retriever, clean).answer(ANSWERABLE)
+    assert len(clean.calls) == 1
+
+    refused = ScriptedLLM(["Billing handles it. Insufficient evidence in the provided documents"])
+    out = await make(retriever, refused).answer(ANSWERABLE)
+    assert len(refused.calls) == 1  # an explicit refusal is respected, not argued with
+    assert out.answer.abstention_reason is AbstentionReason.MODEL_ABSTAINED
+
+    disabled = ScriptedLLM([SPLIT])
+    out = await make(retriever, disabled, citation_repair_attempts=0).answer(ANSWERABLE)
+    assert len(disabled.calls) == 1
+    assert out.verification is not None and out.verification.repair_attempts == 0
+
+
+async def test_repair_can_rescue_an_answer_under_the_reject_policy(
+    retriever: HybridRetriever,
+) -> None:
+    llm = ScriptedLLM([SPLIT, FIXED])
+    out = await make(retriever, llm, uncited_sentence_policy="reject").answer(ANSWERABLE)
+    assert not out.answer.abstained and out.answer.text == FIXED
+    assert out.verification is not None and out.verification.repaired
+
+
+async def test_repairs_continue_from_the_latest_answer_up_to_the_limit(
+    retriever: HybridRetriever,
+) -> None:
+    two = "A holds. B holds. C holds [billing:c0000]."
+    one = "A holds [billing:c0000]. B holds. C holds [billing:c0000]."
+    fixed = "A holds [billing:c0000]. B holds [billing:c0000]. C holds [billing:c0000]."
+
+    llm = ScriptedLLM([two, one, fixed])
+    out = await make(retriever, llm, citation_repair_attempts=2).answer(ANSWERABLE)
+    assert out.answer.text == fixed and len(llm.calls) == 3
+    assert llm.calls[2][2].content == one  # the second repair builds on the first
+    assert out.verification is not None and out.verification.repair_attempts == 2
+
+    capped = ScriptedLLM([two, one, fixed])
+    out = await make(retriever, capped).answer(ANSWERABLE)  # default: one attempt
+    assert len(capped.calls) == 2
+    assert out.verification is not None and out.verification.repaired
+    assert out.verification.dropped_sentences == 1

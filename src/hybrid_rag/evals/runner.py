@@ -221,6 +221,12 @@ async def _score_example(
             groundedness=groundedness,
             citation_precision=citation_precision,
             must_include_hit_rate=must_include,
+            dropped_sentences=(
+                outcome.verification.dropped_sentences if outcome.verification else None
+            ),
+            citation_repair_attempts=(
+                outcome.verification.repair_attempts if outcome.verification else 0
+            ),
             answer_text=answer.text,
             timings=outcome.trace.timings,
             latency_ms=outcome.trace.total_ms,
@@ -247,6 +253,7 @@ def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> Eval
     ok = [r for r in results if r.error is None]
     answerable = [r for r in ok if r.answerable]
     answered = [r for r in ok if not r.abstained]
+    generated = [r for r in ok if r.dropped_sentences is not None]  # the LLM was called
 
     by_tag: dict[str, TagSummary] = {}
     tags = sorted({t for r in ok for t in r.tags})
@@ -275,6 +282,12 @@ def summarize(scored: list[_Scored], config: EvalConfig, gate: EvalGate) -> Eval
         ),
         must_include_hit_rate=mean(
             r.must_include_hit_rate for r in ok if r.must_include_hit_rate is not None
+        ),
+        dropped_sentence_rate=mean(
+            1.0 if (r.dropped_sentences or 0) > 0 else 0.0 for r in generated
+        ),
+        citation_repair_rate=mean(
+            1.0 if r.citation_repair_attempts > 0 else 0.0 for r in generated
         ),
         abstention=abstention_metrics([(r.answerable, r.abstained) for r in ok]),
         latency=LatencyMetrics(

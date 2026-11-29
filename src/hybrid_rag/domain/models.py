@@ -267,11 +267,17 @@ class CitationVerification(DomainModel):
     removed_citations: tuple[str, ...] = ()
     model_abstained: bool = False
     finish_reason: str | None = None
+    repair_attempts: NonNegativeInt = Field(
+        default=0, description="Extra LLM calls made to re-cite sentences that had no citation."
+    )
+    repaired: bool = Field(
+        default=False, description="The served answer comes from a repair call's output."
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def clean(self) -> bool:
-        """True when the raw output needed no repair at all."""
+        """True when the served output needed no removals at all."""
         return self.dropped_sentences == 0 and not self.removed_citations
 
 
@@ -316,6 +322,7 @@ class Stage(StrEnum):
     RERANK = "rerank"
     GENERATE = "generate"
     VERIFY_CITATIONS = "verify_citations"
+    REPAIR_CITATIONS = "repair_citations"
 
 
 class StageTiming(DomainModel):

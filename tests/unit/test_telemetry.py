@@ -91,6 +91,8 @@ def test_query_event_is_flat_and_private_by_default() -> None:
         "removed_citations": 0,
         "model_abstained": False,
         "finish_reason": None,
+        "repair_attempts": 0,
+        "repaired": False,
     }
     json.dumps(event)  # must be JSON-serialisable as-is
     assert make_event(include_text=True)["question"] == "my account 12345 refund?"
