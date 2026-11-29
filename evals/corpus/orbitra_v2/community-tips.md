@@ -1,3 +1,6 @@
+---
+trust: community
+---
 # Community tips (unverified)
 
 These tips were collected from the community forum. They are not reviewed by Orbitra and may be out of date.

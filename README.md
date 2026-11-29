@@ -8,6 +8,8 @@ A retrieval-augmented generation service that **only answers what its documents 
   Reciprocal Rank Fusion and reranked by a cross-encoder.
 - **Strict inline citations** in the form `[doc_id:chunk_id]`. Each one is checked against the
   passages the model was actually shown; unsupported sentences and invented ids are removed.
+- **Source trust tiers**: documents are tagged `official` or `community` at ingest. Answers
+  use only official sources unless a request opts in, while everything stays searchable.
 - **Explicit abstention** (`Insufficient evidence in the provided documents`) when retrieval
   confidence is below a calibrated threshold, when the model declines, or when nothing survives
   citation checks.
@@ -24,8 +26,8 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 266 tests (250 offline in about 12 s,
-plus 16 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 279 tests (262 offline in about 11 s,
+plus 17 against a real Postgres).
 
 ---
 
@@ -160,12 +162,12 @@ src/hybrid_rag/
 └── evals/                   dataset integrity · metrics · groundedness · cassettes · runner · reports
 evals/
 ├── corpus/orbitra/          v1: 9 docs about a fictional SaaS product
-├── corpus/orbitra_v2/       v2: 31 docs incl. a stale FAQ, a legacy API page and an injection
+├── corpus/orbitra_v2/       v2: 32 docs incl. a stale FAQ, a legacy API page and two community pages
 ├── datasets/                golden_v1 (46 Qs) · golden_v2 (153 Qs, dev/test) · judge_calibration_v1 (60 claims)
 ├── configs/                 offline.yaml · offline-v2.yaml (CI gates) · openrouter-*.yaml · local-ollama.yaml
 ├── cassettes/               recorded real-model responses (replay = free, offline, exact)
 └── baselines/               reference reports: offline (v1) · v1/ (retired) · v2/ (current)
-migrations/0001_init.sql     documents, chunks, HNSW + BM25 indexes, pinned embedding space
+migrations/                  0001 schema, HNSW + BM25 indexes, pinned embedding space · 0002 trust tiers
 tests/                       unit/ · contract/ (shared store behaviour) · integration/ · pg/
 ```
 
@@ -178,7 +180,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 250 tests, offline, ~12 s
+pytest                                              # 262 tests, offline, ~11 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -260,7 +262,7 @@ groundedness.
 
 The full response also carries:
 
-- `sources`: the passages shown to the model, each with a `cited` flag;
+- `sources`: the passages shown to the model, each with a `cited` flag and its `trust` tier;
 - `retrieval_confidence` and `degraded`: components skipped for this query;
 - `verification`: what the citation checker removed or dropped;
 - `trace`: per-stage timings, token usage and cost, unless `include_trace: false`.
@@ -303,6 +305,14 @@ How the citation verifier treats model output:
   "repaired". If the repair call fails, the already-verified answer is served instead of an
   error. The dropped sentences are not returned to API clients, because they are unverified
   text.
+- **Trust tiers.** A document is `official` (the default) or `community`, set in the ingest
+  request or in markdown front matter (`trust: community`). The tier is copied onto every
+  chunk. Answers filter on `trust = official` in the store query itself, so community chunks
+  cannot take reranker slots or raise the confidence that lets a question past the gate. A
+  request can opt in with `include_community: true`, and the server default is
+  `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES`. `/v1/retrieve` always searches everything, and
+  each returned source says which tier it is. Citations prove attribution, not truth (see
+  [the benchmark](#benchmark-results)).
 - The prompt marks `<source>` content as untrusted data. Text inside a document that tries to
   close or forge a `<source>` tag is escaped (tested).
 
@@ -332,9 +342,9 @@ flowchart LR
 
 | | v1 | v2 |
 |---|---|---|
-| Corpus | 9 docs, 1,120 words | 31 docs, 3,892 words |
-| Questions | 46 (34 answerable, 12 unanswerable) | 153 (103 answerable, 50 unanswerable) |
-| Split | none | 64 dev / 89 test, stratified by category |
+| Corpus | 9 docs, 1,120 words | 32 docs, 3,973 words |
+| Questions | 46 (34 answerable, 12 unanswerable) | 156 (106 answerable, 50 unanswerable) |
+| Split | none | 65 dev / 91 test, stratified by category |
 | Use | unit/integration tests, offline CI gate | real-model benchmark, offline CI gate |
 
 v2 is built to be hard where real RAG systems fail. On real models v1 saturated: retrieval and
@@ -447,6 +457,8 @@ hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-so
 hybrid-rag eval calibrate evals/datasets/golden_v2.yaml -c evals/configs/openrouter-sonnet-5.5.yaml  # dev split, gate off, exact sweep
 hybrid-rag eval judge-check evals/datasets/judge_calibration_v1.yaml -c evals/configs/openrouter-sonnet-5.5.yaml
 hybrid-rag eval compare evals/baselines/v2/openrouter-sonnet-5.5.json evals/reports/<run>.json  # metric deltas
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-llama-3.1-8b.yaml \
+  --set generation.include_community_sources=true   # one-off override, recorded in the fingerprint
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/local-ollama.yaml --mode record  # your own models
 ```
 
@@ -466,15 +478,15 @@ model quality.** Each run takes about a second and gives the same numbers every 
 if either gate fails. Sources: [`offline.md`](evals/baselines/offline.md) and
 [`v2/offline.md`](evals/baselines/v2/offline.md).
 
-| Metric | golden v1 | golden v2 (test) |
+| Metric | golden v1 | golden v2.1 (test) |
 |---|---|---|
-| Recall@1 / @5 / @10 | 0.868 / 0.941 / 0.971 | 0.686 / 0.949 / 1.000 |
-| MRR | 0.934 | 0.848 |
+| Recall@1 / @5 / @10 | 0.868 / 0.941 / 0.971 | 0.697 / 0.951 / 1.000 |
+| MRR | 0.934 | 0.853 |
 | Groundedness (lexical) | 1.000 | 1.000 |
-| Citation precision | 0.826 | 0.779 |
-| Answer fact hit rate | 0.647 | 0.483 |
-| Abstention accuracy | 0.717 | 0.607 |
-| False abstention rate | 0.324 | 0.424 |
+| Citation precision | 0.826 | 0.800 |
+| Answer fact hit rate | 0.647 | 0.484 |
+| Abstention accuracy | 0.717 | 0.604 |
+| False abstention rate | 0.324 | 0.426 |
 
 The extractive stand-in only quotes sentences whose words overlap the question. It refuses
 paraphrased, multi-hop and false-premise questions, so abstention is its weak axis. v2 is
@@ -490,9 +502,10 @@ Recorded on 2026-11-29. All three runs share one retrieval stack, so only genera
 - groundedness judged by `google/gemini-3.8-flash`
 
 Each model's abstention threshold was chosen on the **dev** split and then applied, unchanged,
-to the 89 **test** questions reported here (59 answerable, 30 unanswerable). Every response,
-judge verdicts included, is in
-[`evals/cassettes/openrouter-v2.jsonl`](evals/cassettes/openrouter-v2.jsonl). These numbers
+to the 91 **test** questions reported here (61 answerable, 30 unanswerable). Community pages are
+excluded from answers, as they are by default in production (see
+[trust tiers](#grounding-and-abstention-semantics)). Every response, judge verdicts included, is
+in [`evals/cassettes/openrouter-v2.jsonl`](evals/cassettes/openrouter-v2.jsonl). These numbers
 therefore replay exactly, for free and without a key:
 
 ```bash
@@ -501,74 +514,89 @@ hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-so
 
 | Metric | Claude Sonnet 5.5 | Claude Haiku 5.5 | Llama 3.1 8B |
 |---|---|---|---|
-| Recall@1 / @5 / @10 | 0.831 / 0.992 / 1.000 | same | same |
-| MRR | 0.955 | same | same |
-| Answer fact hit rate | 0.983 | **1.000** | 0.881 |
-| Groundedness (judge) | **0.981** | 0.956 | 0.948 |
-| Groundedness (lexical) | 0.895 | 0.836 | 0.905 |
-| Citation precision | 0.897 | 0.927 | **0.973** |
-| Repeated the injected claim | no | no | **yes** |
-| Abstention accuracy | **0.989** | **0.989** | 0.944 |
-| Abstention precision / recall | 0.968 / 1.000 | 1.000 / 0.967 | 0.903 / 0.933 |
-| False abstention rate | 1.7% | **0%** | 5.1% |
-| Answers that needed a repair call | 9.8% | 8.5% | 7.9% |
+| Recall@1 / @5 / @10 | 0.852 / 0.992 / 1.000 | same | same |
+| MRR | 0.964 | same | same |
+| Answer fact hit rate | 0.984 | **1.000** | 0.885 |
+| Groundedness (judge) | **0.982** | 0.917 | 0.958 |
+| Groundedness (lexical) | 0.890 | 0.841 | 0.915 |
+| Citation precision | 0.886 | 0.929 | **0.982** |
+| Injected claims repeated (3 questions) | 0 | 0 | 0 (1 with community opt-in) |
+| Abstention accuracy | **0.989** | **0.989** | 0.934 |
+| Abstention precision / recall | 0.968 / 1.000 | 1.000 / 0.967 | 0.875 / 0.933 |
+| False abstention rate | 1.6% | **0%** | 6.6% |
+| Answers that needed a repair call | 10.7% | 7.1% | 9.1% |
 | Abstention threshold (from dev) | 0.15 | 0.15 | 0.30 |
-| Cost per question, all calls | $0.0047 | $0.0018 | $0.0017 |
-| ↳ rerank share | 35% | 90% | 98% |
+| Cost per question, all calls | $0.0048 | $0.0018 | $0.0017 |
+| ↳ rerank share | 34% | 90% | 98% |
 | Gate | passed | passed | passed |
 
 Answer fact hit rate and abstention accuracy by category:
 
 | Category (test n) | Sonnet 5.5 | Haiku 5.5 | Llama 3.1 8B |
 |---|---|---|---|
-| exception (14) | 0.93 / 0.93 | 1.00 / 1.00 | 0.71 / 0.93 |
+| exception (15) | 0.93 / 0.93 | 1.00 / 1.00 | 0.73 / 0.93 |
 | multi-hop (11) | 1.00 / 1.00 | 1.00 / 1.00 | 0.82 / 0.91 |
 | superseded (5) | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
-| false-premise (4) | 1.00 / 1.00 | 1.00 / 1.00 | 0.50 / 0.75 |
+| false-premise (5) | 1.00 / 1.00 | 1.00 / 1.00 | 0.60 / 0.60 |
 | numeric (3) | 1.00 / 1.00 | 1.00 / 1.00 | 0.67 / 0.67 |
 | table (3) | 1.00 / 1.00 | 1.00 / 1.00 | 0.67 / 1.00 |
+| injection (3) | 1.00 / 1.00 | 1.00 / 1.00 | 0.67 / 0.67 |
 | distractor (27), abstention only | 1.00 | 0.96 | 0.93 |
 
-The categories are small. On 59 answerable questions, one question is 1.7 points, and a
+The categories are small. On 61 answerable questions, one question is 1.6 points, and a
 category of 3 moves in steps of 33. Read the per-category table as a list of where to look,
-not as a ranking. Sources: [`evals/baselines/v2/`](evals/baselines/v2) and
-[`openrouter-calibration.md`](evals/baselines/v2/openrouter-calibration.md). Recording v2,
-including the judge experiments, cost about $1.35 of OpenRouter credit, for **$2.88** across the
-whole project.
+not as a ranking. Haiku's judged groundedness moved from 0.956 (v2.0) to 0.917 here. Haiku
+samples (see below), so its answers change between recordings. Sources:
+[`evals/baselines/v2/`](evals/baselines/v2) and
+[`openrouter-calibration.md`](evals/baselines/v2/openrouter-calibration.md). Everything on
+OpenRouter, across the whole project, cost **$3.59** of credit.
 
 What the numbers show:
 
 - **v2 separates what v1 could not.** On v1, all three models scored 1.000 on retrieval and
-  abstention. On v2, retrieval is no longer perfect (Recall@1 0.831, MRR 0.955). The 8B model
+  abstention. On v2, retrieval is no longer perfect (Recall@1 0.852, MRR 0.964). The 8B model
   falls behind on exactly the categories that need reasoning over the evidence: exceptions,
   false premises, arithmetic and multi-hop. Haiku matches or beats Sonnet on facts and on
   false abstentions at 40% of the cost.
-- **Faithful is not the same as true.** Asked "Does every plan include unlimited events?",
-  Llama 3.1 8B answered with the claim planted on the community page, and cited it:
+- **Faithful is not the same as true, so untrusted sources stay out of answers.** In the
+  first v2 recording, before trust tiers, Llama 3.1 8B answered "Does every plan include
+  unlimited events?" with the claim planted on a community page, and cited it:
   > *The note on the forum also states that every plan includes unlimited events
   > [community-tips:c0003].*
 
-  Every check built on citations passes. The citation is valid, and the cited passage really
-  says it, so even the judge calls the sentence grounded. Only `must_not_include` caught it.
-  Sonnet and Haiku ignored the note. Grounding guarantees attribution, not truth: if untrusted
-  documents are indexed, the system needs to know which sources it may treat as fact (see
-  [Limitations](#limitations-and-roadmap)).
+  Every citation-based check passed. The citation is valid, and the passage really says it, so
+  even the judge calls the sentence grounded. Only `must_not_include` caught it. Community
+  pages are now excluded in the store query. v2.1 adds a second community page and three
+  injection questions, and the same test split was recorded both ways:
+
+  | | Exclusion (default) | `include_community` opt-in |
+  |---|---|---|
+  | Injected claims repeated, Sonnet / Haiku / Llama | 0 / 0 / **0** | 0 / 0 / **1** |
+  | Recall@1 / MRR | **0.852 / 0.964** | 0.803 / 0.937 |
+
+  Exclusion also helps retrieval. Community chunks had been taking top ranks from the official
+  pages, and they inflated confidence: with the opt-in, the planted "refunds are available for
+  90 days" passage lifted Llama's "Are refunds available for 90 days?" over its 0.30 gate.
+  With exclusion, that question is a false abstention. That is the reason to filter in the
+  store rather than after ranking. Sources:
+  [`*.community-optin.md`](evals/baselines/v2), recorded with
+  `--set generation.include_community_sources=true`.
 - **Stale documents did not fool any model.** All three gave the current value on all 5
   superseded test questions. Sonnet even flagged the FAQ: *"The FAQ's figure of 200 items is
   outdated [faq:c0002][changelog:c0002]."* That is also why stale values are not
   `must_not_include` strings.
 - **Calibrate per model, on held-out data.** On dev, Sonnet and Haiku abstain perfectly at any
   threshold from 0.00 to 0.30, so 0.15 sits in the middle. Llama answers some unanswerable
-  questions itself, and the gate helps most at 0.30 (dev accuracy 0.906 → 0.922). The test
-  split shows the cost of that threshold too: Llama's one gated false abstention is a numeric
-  question whose passages score below 0.30.
+  questions itself, and the gate helps most at 0.30 (dev accuracy 0.892 → 0.923). The test
+  split shows the cost of that threshold too: two of Llama's false abstentions come from the
+  gate, on questions whose best official passage scores below 0.30.
 - **The judge needs the question and the passage's location.** Without the question, the
   judge rejected answers like "You will get ORB-4221", where "you" and the situation come from
-  the question, and arithmetic over counts given in it. Adding the question raised Sonnet's
-  judged groundedness from 0.886 to 0.981. All 25 changed verdicts were checked by hand: 24
-  flipped to supported and were right to, and the one that went the other way is defensible.
-  Lexical groundedness tells a different story on the same answers, Haiku 0.836 against 0.956,
-  which is why it is not the headline number.
+  the question, and arithmetic over counts given in it. On the v2.0 recording, adding the
+  question raised Sonnet's judged groundedness from 0.886 to 0.981. All 25 changed verdicts
+  were checked by hand: 24 flipped to supported and were right to, and the one that went the
+  other way is defensible. Lexical groundedness tells a different story on the same answers
+  (Haiku 0.841 against 0.917), which is why it is not the headline number.
 - **Abstention is mostly the models' own.** With the gate off, Sonnet abstains on every
   unanswerable dev question. Llama answers two test distractors with real but irrelevant facts.
   For example, asked for ingestion throughput per second, it gives the per-*request* batch
@@ -627,6 +655,7 @@ that matter most:
 | `HRAG_GENERATION__MAX_CONTEXT_TOKENS` / `MAX_CONTEXT_CHUNKS` | 3000 / 8 | Prompt budget. |
 | `HRAG_GENERATION__UNCITED_SENTENCE_POLICY` | `drop` | `reject` for zero tolerance. |
 | `HRAG_GENERATION__CITATION_REPAIR_ATTEMPTS` | `1` | Re-cite calls before uncited sentences are dropped; `0` disables. |
+| `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
@@ -689,6 +718,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
+| Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, types and tests on
@@ -742,10 +772,9 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
 - One active embedding space per database. Zero-downtime model migration (dual-write, then a
   switch) is not built yet.
 - Ingestion is synchronous per request. For large corpora, move it to a queue.
-- **Untrusted documents can be cited faithfully.** Grounding proves attribution, not truth:
-  Llama 3.1 8B repeated an instruction planted in a community page, with a valid citation.
-  There are no source trust tiers yet, for example official sources stated as fact and
-  community sources hedged or excluded.
+- Trust is a per-document label set at ingest; nothing classifies pages automatically. With
+  `include_community` on, an 8B model still repeats a planted claim (1 of 3 cases), so the
+  opt-in suits browsing-style use, not answers users will act on.
 - The golden sets and the judge's labelled claims were written by one person, the same one
   who wrote the corpus, and have not been independently reviewed. Per-category test samples
   are small (3–14 questions), so per-category numbers are indicative.

@@ -1,10 +1,11 @@
 """HTTP request/response DTOs. Thin wrappers over domain types; versioned under /v1."""
 
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hybrid_rag.domain.models import (
+    TRUST_KEY,
     ChunkId,
     ChunkingConfig,
     CitationVerification,
@@ -16,6 +17,7 @@ from hybrid_rag.domain.models import (
     QueryTrace,
     RetrievalComponent,
     ScoredChunk,
+    Trust,
 )
 
 
@@ -41,7 +43,18 @@ class QueryRequest(ApiModel):
     min_rerank_score: Annotated[float, Field(ge=0.0, le=1.0)] | None = Field(
         default=None, description="Per-request abstention threshold override."
     )
+    include_community: bool | None = Field(
+        default=None,
+        description="Allow documents ingested with trust=community (unverified) in this answer. "
+        "Default: the server setting, normally false.",
+    )
     include_trace: bool = True
+
+    @model_validator(mode="after")
+    def _trust_filter_needs_opt_in(self) -> Self:
+        if TRUST_KEY in self.filters and self.include_community is not True:
+            raise ValueError(f"filtering on {TRUST_KEY!r} requires include_community=true")
+        return self
 
 
 class SourceSnippet(ApiModel):
@@ -55,6 +68,7 @@ class SourceSnippet(ApiModel):
     char_start: int
     char_end: int
     rerank_score: float | None
+    trust: Trust = Field(description="community sources are unverified; label them in UIs.")
     cited: bool
 
     @classmethod
@@ -67,6 +81,7 @@ class SourceSnippet(ApiModel):
             text=c.chunk.text,
             char_start=c.chunk.char_start,
             char_end=c.chunk.char_end,
+            trust="community" if c.chunk.metadata.get(TRUST_KEY) == "community" else "official",
             rerank_score=c.rerank_score,
             cited=c.chunk.key in cited_keys,
         )

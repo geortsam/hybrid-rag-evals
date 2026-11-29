@@ -86,6 +86,10 @@ def query_event(
         "degraded": list(retrieval.degraded),
         "n_candidates": len(retrieval.candidates),
         "n_context": len(context),
+        # Non-zero only when a request opted in to unverified sources: worth alerting on.
+        "n_community_context": sum(
+            1 for c in context if c.chunk.metadata.get("trust") == "community"
+        ),
         "n_citations": len(answer.citations),
         "latency_ms": {"total": round(trace.total_ms, 3), **stage_ms},
         "tokens": tokens,

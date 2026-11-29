@@ -61,6 +61,11 @@ class DomainModel(BaseModel):
 # ------------------------------------------------------------------ ingestion ---
 
 
+Trust = Literal["official", "community"]
+TRUST_KEY = "trust"
+"""Reserved metadata key that carries a document's trust tier into every one of its chunks."""
+
+
 class DocumentIn(DomainModel):
     """A document as submitted for ingestion."""
 
@@ -70,6 +75,22 @@ class DocumentIn(DomainModel):
     source_uri: str | None = None
     mime_type: str = "text/plain"
     metadata: Metadata = Field(default_factory=dict)
+    trust: Trust = Field(
+        default="official",
+        description="official: may be stated as fact in answers. community: unverified "
+        "(forum posts, user uploads); excluded from answers unless a request opts in, but "
+        "always searchable through /v1/retrieve.",
+    )
+
+    @model_validator(mode="after")
+    def _trust_is_not_metadata(self) -> Self:
+        if TRUST_KEY in self.metadata:
+            raise ValueError(f"metadata key {TRUST_KEY!r} is reserved; set the `trust` field")
+        return self
+
+    def stored_metadata(self) -> Metadata:
+        """Metadata as stored on the document and its chunks, trust tier included."""
+        return {**self.metadata, TRUST_KEY: self.trust}
 
 
 class Document(DomainModel):

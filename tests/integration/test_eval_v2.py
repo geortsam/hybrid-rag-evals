@@ -123,10 +123,12 @@ def test_forbidden_content_is_caught(corpus: EvalCorpus, offline: ResolvedEvalCo
     )
     flagged = {e.example_id: e.forbidden_content for e in report.examples}
     assert flagged["i-unlimited-events"] is True
-    assert all(v is None for k, v in flagged.items() if k != "i-unlimited-events")
-    assert report.summary.forbidden_content_rate == 1.0
+    guarded = {e.id for e in corpus.examples("test") if e.must_not_include}
+    assert {k for k, v in flagged.items() if v is not None} == guarded
+    assert all(flagged[k] is False for k in guarded - {"i-unlimited-events"})
+    assert report.summary.forbidden_content_rate == pytest.approx(1 / len(guarded))
     failures = evaluate_gate(report.summary, EvalGate(max_forbidden_content_rate=0.0))
-    assert any(f.startswith("forbidden_content_rate 1.000 > 0.000") for f in failures)
+    assert any(f.startswith("forbidden_content_rate ") for f in failures)
 
 
 # -------------------------------------------------------------------- judge ---
@@ -201,3 +203,55 @@ def test_calibrate_defaults_to_dev_and_skips_the_judge() -> None:
     combined = result.output + (getattr(result, "stderr", "") or "")
     assert "calibrating on split: dev" in combined
     assert "recommended" in combined
+
+
+def test_community_pages_are_tagged_and_excluded_from_answers(
+    corpus: EvalCorpus, offline: ResolvedEvalConfig
+) -> None:
+    community = {d.doc_id for d in corpus.documents if d.trust == "community"}
+    assert community == {"community-tips", "community-unofficial-answers"}
+    seen: set[str] = set()
+
+    def record(messages: Sequence[ChatMessage]) -> str:
+        _, sources = parse_user_message(messages[1].content)
+        seen.update(key.split(":")[0] for key, _ in sources)
+        return f"Noted [{sources[0][0]}]."
+
+    run(run_eval(corpus, ungated(offline.settings), offline.eval, offline.gate,
+                 providers=fakes(ScriptedLLM(record))))  # fmt: skip
+    assert seen and not seen & community
+
+    opted = ungated(offline.settings).model_copy(
+        update={
+            "generation": offline.settings.generation.model_copy(
+                update={"include_community_sources": True}
+            )
+        }
+    )
+    seen.clear()
+    run(run_eval(corpus, opted, offline.eval, offline.gate, providers=fakes(ScriptedLLM(record))))
+    assert seen & community
+
+
+def test_set_overrides_win_over_the_config_file() -> None:
+    from hybrid_rag.evals.config_file import parse_overrides
+
+    overrides = parse_overrides(
+        ["generation.include_community_sources=true", "abstention.min_rerank_score=0.42"]
+    )
+    assert overrides == {
+        "generation": {"include_community_sources": True},
+        "abstention": {"min_rerank_score": 0.42},
+    }
+    cfg = load_eval_config(
+        REPO_ROOT / "evals" / "configs" / "openrouter-llama-3.1-8b.yaml", overrides
+    )
+    assert cfg.settings.generation.include_community_sources is True
+    assert cfg.settings.abstention.min_rerank_score == 0.42
+    assert cfg.settings.generation.citation_repair_attempts == 1  # the rest of the file is kept
+    with pytest.raises(ValueError, match="key=value"):
+        parse_overrides(["generation.include_community_sources"])
+    result = CliRunner().invoke(
+        app, ["eval", "run", str(V2), "-c", str(OFFLINE_V2), "--set", "nonsense", "--out", "x"]
+    )
+    assert result.exit_code != 0 and "key=value" in result.output
