@@ -3,8 +3,14 @@ from datetime import timedelta
 import pytest
 
 from hybrid_rag.domain.models import ChunkingConfig, DocumentIn
-from hybrid_rag.ingestion.pipeline import IngestError, IngestionPipeline
+from hybrid_rag.ingestion.pipeline import (
+    IngestError,
+    IngestionPipeline,
+    fingerprint,
+    legacy_fingerprint,
+)
 from hybrid_rag.providers.fakes import HashingEmbedder
+from hybrid_rag.spaces.router import NoEmbedderError, spec_of
 from hybrid_rag.storage.memory import InMemoryChunkStore
 from hybrid_rag.text import sha256_hex
 from tests.conftest import CORPUS, FrozenClock
@@ -73,12 +79,36 @@ async def test_config_title_or_metadata_change_triggers_reindex(
     assert outcome.status == "updated"
 
 
-async def test_embedding_model_change_triggers_reindex(
+async def test_an_embedding_model_change_is_a_switch_not_a_reingest(
     memory_store: InMemoryChunkStore, chunking: ChunkingConfig
 ) -> None:
     await IngestionPipeline(memory_store, HashingEmbedder(256, "a"), chunking).ingest([CORPUS[0]])
-    p2 = IngestionPipeline(memory_store, HashingEmbedder(256, "b"), chunking)
-    assert (await p2.ingest([CORPUS[0]]))[0].status == "updated"
+    other_model = IngestionPipeline(memory_store, HashingEmbedder(256, "b"), chunking)
+    # Unchanged content stays unchanged: vectors per model are the spaces' business.
+    assert (await other_model.ingest([CORPUS[0]]))[0].status == "unchanged"
+    # Writing needs an embedder for every live space; this process has none for "a".
+    changed = CORPUS[0].model_copy(update={"text": CORPUS[0].text + " More."})
+    with pytest.raises(NoEmbedderError, match="cannot write vectors for space 1"):
+        await other_model.ingest([changed])
+
+
+async def test_fingerprints_from_before_embedding_spaces_are_upgraded_in_place(
+    memory_store: InMemoryChunkStore, chunking: ChunkingConfig
+) -> None:
+    embedder = HashingEmbedder(256)
+    pipeline = IngestionPipeline(memory_store, embedder, chunking)
+    await pipeline.ingest([CORPUS[0]])
+    stored = await memory_store.get_document(CORPUS[0].doc_id or "")
+    assert stored is not None
+    sha = stored.content_sha256
+    legacy = legacy_fingerprint(CORPUS[0], sha, chunking, spec_of(embedder))
+    assert await memory_store.set_fingerprint(stored.doc_id, stored.ingest_fingerprint, legacy)
+    calls = embedder.calls
+    [outcome] = await pipeline.ingest([CORPUS[0]])
+    assert outcome.status == "unchanged" and embedder.calls == calls  # nothing re-embedded
+    upgraded = await memory_store.get_document(stored.doc_id)
+    assert upgraded is not None
+    assert upgraded.ingest_fingerprint == fingerprint(CORPUS[0], sha, chunking)
 
 
 async def test_doc_id_is_content_addressed_when_omitted(pipeline: IngestionPipeline) -> None:

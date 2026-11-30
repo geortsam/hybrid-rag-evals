@@ -126,7 +126,7 @@ class BrokenLexicalStore(InMemoryChunkStore):
 async def test_storage_errors_are_not_swallowed(
     embedder: HashingEmbedder, retrieval_settings: RetrievalSettings
 ) -> None:
-    r = HybridRetriever(BrokenLexicalStore(256), embedder, None, retrieval_settings)
+    r = HybridRetriever(BrokenLexicalStore(), embedder, None, retrieval_settings)
     with pytest.raises(StoreError):
         await r.retrieve(RetrievalQuery(text="x"))
 

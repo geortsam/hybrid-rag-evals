@@ -154,6 +154,26 @@ class IngestSettings(_Section):
     retry_max_s: Annotated[float, Field(gt=0.0)] = 300.0
 
 
+class SpacesSettings(_Section):
+    """Embedding spaces: switching embedding models without downtime (`hybrid-rag embeddings`)."""
+
+    refresh_s: Annotated[float, Field(ge=0.0)] = Field(
+        default=5.0,
+        description="How long a process trusts its view of which space is active. A switch "
+        "reaches every replica within this time.",
+    )
+    backfill_batch_size: Annotated[int, Field(ge=1, le=2048)] = 64
+    smoke_sample: Annotated[int, Field(ge=1, le=1000)] = Field(
+        default=50, description="Chunks the pre-switch smoke test searches for by their own text."
+    )
+    smoke_k: Annotated[int, Field(ge=1, le=100)] = 10
+    smoke_min_rate: Annotated[float, Field(ge=0.0, le=1.0)] = Field(
+        default=0.9,
+        description="Share of sampled chunks that must find themselves in the top smoke_k "
+        "before a switch is allowed (override with --force).",
+    )
+
+
 class StaticKey(_Section):
     """A key configured by hash, for deployments without a key table (or as a break-glass)."""
 
@@ -207,6 +227,12 @@ class Settings(BaseSettings):
     database: DatabaseSettings = DatabaseSettings()
     store: StoreSettings = StoreSettings()
     embedding: EmbeddingSettings = EmbeddingSettings()
+    embedding_next: EmbeddingSettings | None = Field(
+        default=None,
+        description="A second embedding model, during a switch. Processes embed with whichever "
+        "of the two the active space uses, and write vectors for both.",
+    )
+    spaces: SpacesSettings = SpacesSettings()
     llm: LLMSettings = LLMSettings()
     reranker: RerankerSettings = RerankerSettings()
     retrieval: RetrievalSettings = RetrievalSettings()

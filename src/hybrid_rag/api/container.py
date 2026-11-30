@@ -22,6 +22,7 @@ from hybrid_rag.observability.cost import PriceTable
 from hybrid_rag.providers.base import EmbeddingProvider, Reranker
 from hybrid_rag.providers.llm import LLMProvider
 from hybrid_rag.retrieval.hybrid import HybridRetriever
+from hybrid_rag.spaces.router import SpaceRouter, space_embedders
 from hybrid_rag.storage.base import ChunkStore
 
 
@@ -36,6 +37,8 @@ class Container:
     ingestion: IngestionPipeline
     answerer: GroundedAnswerer
     pricing: PriceTable
+    spaces: SpaceRouter
+    next_embedder: EmbeddingProvider | None = None
     keys: KeyStore = field(default_factory=InMemoryKeyStore)
     jobs: JobQueue = field(default_factory=InMemoryJobQueue)
     limiter: RateLimiter = field(default_factory=lambda: TokenBucketLimiter(burst=20))
@@ -54,9 +57,15 @@ class Container:
         keys: KeyStore | None = None,
         limiter: RateLimiter | None = None,
         jobs: JobQueue | None = None,
+        next_embedder: EmbeddingProvider | None = None,
     ) -> "Container":
         pricing = pricing or PriceTable.load(settings.pricing_file)
-        retriever = build_retriever(settings, store, embedder, reranker)
+        spaces = SpaceRouter(
+            store,
+            space_embedders(settings, embedder, next_embedder),
+            refresh_s=settings.spaces.refresh_s,
+        )
+        retriever = build_retriever(settings, store, spaces, reranker)
         return cls(
             settings=settings,
             store=store,
@@ -64,7 +73,7 @@ class Container:
             reranker=reranker,
             llm=llm,
             retriever=retriever,
-            ingestion=IngestionPipeline(store, embedder, settings.chunking),
+            ingestion=IngestionPipeline(store, spaces, settings.chunking),
             answerer=GroundedAnswerer(
                 retriever,
                 llm,
@@ -73,6 +82,8 @@ class Container:
                 pricing=pricing,
             ),
             pricing=pricing,
+            spaces=spaces,
+            next_embedder=next_embedder,
             keys=keys or InMemoryKeyStore(static_records(settings.auth)),
             jobs=jobs or InMemoryJobQueue(),
             limiter=limiter or TokenBucketLimiter(burst=settings.auth.burst),
@@ -97,6 +108,9 @@ class Container:
             llm=build_llm(settings.llm),
             keys=keys,
             jobs=jobs,
+            next_embedder=(
+                build_embedder(settings.embedding_next) if settings.embedding_next else None
+            ),
         )
 
     def worker(self, worker_id: str | None = None) -> IngestWorker:
@@ -106,7 +120,7 @@ class Container:
         await self.store.close()
         await self.keys.close()
         await self.jobs.close()
-        for component in (self.reranker, self.embedder, self.llm):
+        for component in (self.reranker, self.embedder, self.next_embedder, self.llm):
             closer = getattr(component, "aclose", None)
             if closer is not None:
                 await closer()

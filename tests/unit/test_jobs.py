@@ -59,7 +59,7 @@ def test_backoff_doubles_caps_and_jitters() -> None:
 def worker_for(
     queue: InMemoryJobQueue, embedder: HashingEmbedder, **kw: object
 ) -> tuple[IngestWorker, InMemoryChunkStore]:
-    store = InMemoryChunkStore(DIMS)
+    store = InMemoryChunkStore()
     pipeline = IngestionPipeline(store, embedder, CHUNKING)
     return IngestWorker(queue, pipeline, settings(**kw), worker_id="w1", jitter=lambda: 1.0), store
 

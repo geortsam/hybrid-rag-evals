@@ -171,6 +171,57 @@ class Chunk(DomainModel):
         return self
 
 
+# ------------------------------------------------------------------ embedding spaces ---
+
+
+class SpaceSpec(DomainModel):
+    """What makes vectors comparable: same model, size and task prefixes.
+
+    Changing any of these produces vectors that cannot be searched with the old ones, so
+    it is a new space, filled and switched to with ``hybrid-rag embeddings``.
+    """
+
+    model: str = Field(min_length=1)
+    dimensions: Annotated[int, Field(ge=1)]
+    document_prefix: str = ""
+    query_prefix: str = ""
+
+    def describe(self) -> str:
+        return f"{self.model} ({self.dimensions} dims)"
+
+
+SpaceState = Literal["building", "active", "standby"]
+"""building: being filled, not searched. active: serves every query (exactly one).
+standby: the previous active space, still written to so a rollback is instant."""
+
+
+class EmbeddingSpace(SpaceSpec):
+    space_id: Annotated[int, Field(ge=1)]
+    state: SpaceState
+    created_at: datetime
+    activated_at: datetime | None = None
+
+    @property
+    def spec(self) -> SpaceSpec:
+        return SpaceSpec(
+            model=self.model,
+            dimensions=self.dimensions,
+            document_prefix=self.document_prefix,
+            query_prefix=self.query_prefix,
+        )
+
+
+class SpaceStatus(DomainModel):
+    space: EmbeddingSpace
+    chunks: NonNegativeInt
+    missing: NonNegativeInt = Field(description="Chunks without a vector in this space.")
+    index_ready: bool = Field(description="Its ANN index exists and is valid.")
+
+    @property
+    def complete(self) -> bool:
+        return self.missing == 0 and self.index_ready
+
+
 # ------------------------------------------------------------------ retrieval ---
 
 

@@ -33,7 +33,7 @@ def _overlap(a: list[str], b: list[str], k: int) -> float:
 async def test_lexical_rankings_agree_on_the_golden_set(pg_store: PostgresChunkStore) -> None:
     corpus = load_dataset(DATASET)
     chunking = load_eval_config(OFFLINE).settings.chunking
-    mem = InMemoryChunkStore(DIMS)
+    mem = InMemoryChunkStore()
     for store in (pg_store, mem):
         await IngestionPipeline(store, HashingEmbedder(DIMS), chunking).ingest(corpus.documents)
 

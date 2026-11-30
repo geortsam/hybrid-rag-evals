@@ -39,7 +39,7 @@ def settings() -> Settings:
 def container(llm: LLMProvider | None = None, store: InMemoryChunkStore | None = None) -> Container:
     return Container.assemble(
         settings(),
-        store=store or InMemoryChunkStore(DIMS),
+        store=store or InMemoryChunkStore(),
         embedder=HashingEmbedder(DIMS),
         reranker=OverlapReranker(),
         llm=llm or ExtractiveLLM(),
@@ -191,7 +191,7 @@ class ExplodingStore(InMemoryChunkStore):
 
 
 async def test_unhandled_errors_are_a_500_json() -> None:
-    async with await client_for(container(store=ExplodingStore(DIMS))) as c:
+    async with await client_for(container(store=ExplodingStore())) as c:
         r = await c.post("/v1/query", json={"question": ANSWERABLE})
     assert r.status_code == 500
     assert r.json()["error"] == "internal_error"

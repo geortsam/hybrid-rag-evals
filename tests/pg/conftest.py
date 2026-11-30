@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from hybrid_rag._async import run
 from hybrid_rag.storage.migrations import migrate
 from hybrid_rag.storage.postgres import PostgresChunkStore
 from tests.conftest import DIMS
@@ -48,19 +49,24 @@ def pg_url() -> Iterator[str]:
 
 
 @pytest.fixture
-async def migrated_url(pg_url: str) -> str:
+def migrated_url(pg_url: str) -> str:
+    """A freshly migrated database. Sync, on a selector loop, so sync tests (CLI) can use it
+    on Windows too: there, pytest-asyncio's loop hook only covers async tests."""
     import psycopg
 
-    async with await psycopg.AsyncConnection.connect(pg_url, autocommit=True) as conn:
-        await conn.execute("DROP SCHEMA public CASCADE")
-        await conn.execute("CREATE SCHEMA public")
-    await migrate(pg_url, MIGRATIONS, embedding_model=EMBED_MODEL, embedding_dim=DIMS)
+    async def reset_and_migrate() -> None:
+        async with await psycopg.AsyncConnection.connect(pg_url, autocommit=True) as conn:
+            await conn.execute("DROP SCHEMA public CASCADE")
+            await conn.execute("CREATE SCHEMA public")
+        await migrate(pg_url, MIGRATIONS, embedding_model=EMBED_MODEL, embedding_dim=DIMS)
+
+    run(reset_and_migrate())
     return pg_url
 
 
 @pytest.fixture
 async def pg_store(migrated_url: str) -> AsyncIterator[PostgresChunkStore]:
-    store = await PostgresChunkStore.connect(migrated_url, DIMS, max_size=4)
+    store = await PostgresChunkStore.connect(migrated_url, max_size=4)
     try:
         yield store
     finally:

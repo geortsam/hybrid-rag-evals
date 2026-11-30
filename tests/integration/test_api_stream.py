@@ -14,7 +14,6 @@ from hybrid_rag.api.app import create_app
 from hybrid_rag.domain.models import ABSTENTION_MESSAGE
 from hybrid_rag.generation.fake_llm import ScriptedLLM
 from hybrid_rag.providers.base import ProviderError
-from tests.conftest import DIMS
 from tests.integration.test_api import (
     ANSWERABLE,
     CORPUS_JSON,
@@ -129,7 +128,7 @@ async def test_a_failure_mid_stream_is_an_error_event() -> None:
 
 
 async def test_failures_before_the_stream_are_ordinary_http_errors() -> None:
-    async with await client_for(container(store=ExplodingStore(DIMS))) as c:
+    async with await client_for(container(store=ExplodingStore())) as c:
         r = await c.post("/v1/query/stream", json={"question": ANSWERABLE})
     assert r.status_code == 500
     assert r.headers["content-type"] == "application/json"

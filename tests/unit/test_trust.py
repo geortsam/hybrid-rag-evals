@@ -14,10 +14,11 @@ from hybrid_rag.generation.fake_llm import ScriptedLLM
 from hybrid_rag.generation.prompts import parse_user_message
 from hybrid_rag.ingestion.chunking import CHUNKER_VERSION
 from hybrid_rag.ingestion.loaders import FrontMatterError, load_file
-from hybrid_rag.ingestion.pipeline import IngestionPipeline
+from hybrid_rag.ingestion.pipeline import IngestionPipeline, fingerprint, legacy_fingerprint
 from hybrid_rag.providers.fakes import HashingEmbedder, OverlapReranker
 from hybrid_rag.providers.llm import ChatMessage
 from hybrid_rag.retrieval.hybrid import HybridRetriever
+from hybrid_rag.spaces.router import spec_of
 from hybrid_rag.storage.memory import InMemoryChunkStore
 from hybrid_rag.text import normalize_text, sha256_hex
 from tests.conftest import DIMS
@@ -45,11 +46,14 @@ def test_trust_defaults_to_official_and_is_not_a_metadata_key() -> None:
 
 
 async def test_official_fingerprints_survive_the_upgrade() -> None:
-    """Documents ingested before trust tiers must not be re-embedded after upgrading."""
+    """Documents ingested before trust tiers must not be re-embedded after upgrading.
+
+    That release's fingerprint also covered the embedding model; the pipeline still
+    recognises it (``legacy_fingerprint``) and upgrades it in place.
+    """
     embedder = HashingEmbedder(DIMS)
-    pipeline = IngestionPipeline(InMemoryChunkStore(DIMS), embedder, CHUNKING)
     sha = sha256_hex(normalize_text(OFFICIAL.text))
-    legacy = {
+    before_trust = {
         "content": sha,
         "title": OFFICIAL.title,
         "metadata": OFFICIAL.metadata,
@@ -57,14 +61,18 @@ async def test_official_fingerprints_survive_the_upgrade() -> None:
         "chunking": CHUNKING.model_dump(mode="json"),
         "embedding": [embedder.model, embedder.dimensions],
     }
-    expected = sha256_hex(json.dumps(legacy, sort_keys=True, separators=(",", ":")))
-    assert pipeline.fingerprint(OFFICIAL, sha, CHUNKING) == expected
+    expected = sha256_hex(json.dumps(before_trust, sort_keys=True, separators=(",", ":")))
+    assert legacy_fingerprint(OFFICIAL, sha, CHUNKING, spec_of(embedder)) == expected
     community = OFFICIAL.model_copy(update={"trust": "community"})
-    assert pipeline.fingerprint(community, sha, CHUNKING) != expected
+    assert legacy_fingerprint(community, sha, CHUNKING, spec_of(embedder)) != expected
+    del before_trust["embedding"]
+    current = sha256_hex(json.dumps(before_trust, sort_keys=True, separators=(",", ":")))
+    assert fingerprint(OFFICIAL, sha, CHUNKING) == current
+    assert fingerprint(community, sha, CHUNKING) != current
 
 
 async def test_trust_reaches_every_chunk_and_a_change_reingests() -> None:
-    store = InMemoryChunkStore(DIMS)
+    store = InMemoryChunkStore()
     pipeline = IngestionPipeline(store, HashingEmbedder(DIMS), CHUNKING)
     await pipeline.ingest([OFFICIAL, COMMUNITY])
     hits = await store.lexical_search("refunds", 10)
@@ -112,7 +120,7 @@ class PromptRecorder(ScriptedLLM):
 
 
 async def answerer(llm: PromptRecorder, **gen: object) -> GroundedAnswerer:
-    store = InMemoryChunkStore(DIMS)
+    store = InMemoryChunkStore()
     embedder = HashingEmbedder(DIMS)
     await IngestionPipeline(store, embedder, CHUNKING).ingest([OFFICIAL, COMMUNITY])
     retriever = HybridRetriever(store, embedder, OverlapReranker(), RetrievalSettings())
@@ -157,7 +165,7 @@ async def test_trust_filters_need_the_opt_in() -> None:
 
 async def test_retrieval_itself_is_unfiltered() -> None:
     """Community pages stay searchable; only answers leave them out."""
-    store = InMemoryChunkStore(DIMS)
+    store = InMemoryChunkStore()
     embedder = HashingEmbedder(DIMS)
     await IngestionPipeline(store, embedder, CHUNKING).ingest([OFFICIAL, COMMUNITY])
     retriever = HybridRetriever(store, embedder, OverlapReranker(), RetrievalSettings())

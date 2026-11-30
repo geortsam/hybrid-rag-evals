@@ -5,6 +5,7 @@ from hybrid_rag.config import EmbeddingSettings, LLMSettings, RerankerSettings, 
 from hybrid_rag.providers.base import EmbeddingProvider, Reranker
 from hybrid_rag.providers.llm import LLMProvider
 from hybrid_rag.retrieval.hybrid import HybridRetriever
+from hybrid_rag.spaces.router import SpaceRouter, space_embedders
 from hybrid_rag.storage.base import ChunkStore
 
 
@@ -67,18 +68,30 @@ async def build_store(settings: Settings) -> ChunkStore:
     if settings.store.backend == "memory":
         from hybrid_rag.storage.memory import InMemoryChunkStore
 
-        return InMemoryChunkStore(settings.embedding.dimensions)
+        return InMemoryChunkStore()
     from hybrid_rag.storage.postgres import PostgresChunkStore
 
     return await PostgresChunkStore.connect(
         settings.database.url,
-        settings.embedding.dimensions,
         min_size=settings.database.pool_min_size,
         max_size=settings.database.pool_max_size,
     )
 
 
 def build_retriever(
-    settings: Settings, store: ChunkStore, embedder: EmbeddingProvider, reranker: Reranker | None
+    settings: Settings,
+    store: ChunkStore,
+    embedder: EmbeddingProvider | SpaceRouter,
+    reranker: Reranker | None,
 ) -> HybridRetriever:
     return HybridRetriever(store, embedder, reranker, settings.retrieval)
+
+
+def build_space_router(settings: Settings, store: ChunkStore) -> SpaceRouter:
+    """A router over the configured models (HRAG_EMBEDDING__*, HRAG_EMBEDDING_NEXT__*)."""
+    nxt = build_embedder(settings.embedding_next) if settings.embedding_next else None
+    return SpaceRouter(
+        store,
+        space_embedders(settings, build_embedder(settings.embedding), nxt),
+        refresh_s=settings.spaces.refresh_s,
+    )

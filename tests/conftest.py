@@ -110,7 +110,7 @@ def reranker() -> OverlapReranker:
 
 @pytest.fixture
 def memory_store() -> InMemoryChunkStore:
-    return InMemoryChunkStore(DIMS)
+    return InMemoryChunkStore()
 
 
 @pytest.fixture

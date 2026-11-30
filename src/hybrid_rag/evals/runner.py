@@ -406,7 +406,7 @@ async def _run(
     store: ChunkStore | None,
     started: datetime,
 ) -> EvalReport:
-    store = store or InMemoryChunkStore(providers.embedder.dimensions)
+    store = store or InMemoryChunkStore()
     container = Container.assemble(
         settings,
         store=store,

@@ -24,7 +24,7 @@ class TestPostgresStore(StoreContract):
 async def test_migrate_is_idempotent_and_pins_embedding_space(migrated_url: str) -> None:
     again = await migrate(migrated_url, MIGRATIONS, embedding_model=EMBED_MODEL, embedding_dim=DIMS)
     assert again == []
-    with pytest.raises(MigrationError, match="re-index"):
+    with pytest.raises(MigrationError, match="embedding spaces are space 1: fake-hashing"):
         await migrate(migrated_url, MIGRATIONS, embedding_model="other", embedding_dim=DIMS)
 
 
@@ -32,15 +32,15 @@ async def test_rankings_match_in_memory_oracle(pg_store: PostgresChunkStore) -> 
     """HNSW on a tiny corpus is exact, and pg_search BM25 should agree with ours at the top."""
     embedder = HashingEmbedder(DIMS)
     chunking = ChunkingConfig(max_tokens=64, overlap_tokens=8, tokenizer="regex")
-    mem = InMemoryChunkStore(DIMS)
+    mem = InMemoryChunkStore()
     for store in (pg_store, mem):
         await IngestionPipeline(store, embedder, chunking).ingest(CORPUS)
 
     settings = RetrievalSettings(dense_k=10, lexical_k=10, rerank_candidates=10, rerank_top_n=5)
     for q in ["What does error E-4012 mean?", "refund within 30 days", "hardware security keys"]:
         vec = (await embedder.embed_query(q)).vectors[0]
-        pg_dense = [h.chunk.key for h in await pg_store.dense_search(vec, 5)]
-        mem_dense = [h.chunk.key for h in await mem.dense_search(vec, 5)]
+        pg_dense = [h.chunk.key for h in await pg_store.dense_search(vec, 5, space_id=1)]
+        mem_dense = [h.chunk.key for h in await mem.dense_search(vec, 5, space_id=1)]
         assert pg_dense == mem_dense
         pg_lex = await pg_store.lexical_search(q, 5)
         mem_lex = await mem.lexical_search(q, 5)

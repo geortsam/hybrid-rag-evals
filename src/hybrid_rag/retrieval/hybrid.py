@@ -8,6 +8,9 @@ The dense branch (embed + ANN) and the lexical branch run concurrently. Failure 
 - both fail -> raise;
 - reranker fails -> keep RRF order but set confidence to 0 so the answer layer abstains
   (fail closed: an uncalibrated score must never green-light generation).
+
+The dense branch searches the active embedding space with that space's model, so a model
+switch takes effect on the next query (see :mod:`hybrid_rag.spaces`).
 """
 
 import asyncio
@@ -25,6 +28,7 @@ from hybrid_rag.domain.models import (
 from hybrid_rag.observability.timing import TraceRecorder
 from hybrid_rag.providers.base import EmbeddingProvider, ProviderError, Reranker
 from hybrid_rag.retrieval.fusion import Fused, max_rrf_score, reciprocal_rank_fusion
+from hybrid_rag.spaces.router import SpaceRouter
 from hybrid_rag.storage.base import ChunkStore, SearchHit
 
 DENSE = "dense"
@@ -45,12 +49,15 @@ class HybridRetriever:
     def __init__(
         self,
         store: ChunkStore,
-        embedder: EmbeddingProvider,
+        embedder: EmbeddingProvider | SpaceRouter,
         reranker: Reranker | None,
         settings: RetrievalSettings,
     ) -> None:
+        """``embedder``: a router over the configured models, or one embedder."""
         self._store = store
-        self._embedder = embedder
+        self._spaces = (
+            embedder if isinstance(embedder, SpaceRouter) else SpaceRouter.single(store, embedder)
+        )
         self._reranker = reranker
         self._s = settings
 
@@ -59,11 +66,14 @@ class HybridRetriever:
         return {DENSE: self._s.dense_weight, LEXICAL: self._s.lexical_weight}
 
     async def _dense(self, query: RetrievalQuery, trace: TraceRecorder) -> list[SearchHit]:
+        space, embedder = await self._spaces.active()
         with trace.stage(Stage.EMBED_QUERY):
-            emb = await self._embedder.embed_query(query.text)
+            emb = await embedder.embed_query(query.text)
         trace.add_usage(emb.usage)
         with trace.stage(Stage.RETRIEVE_DENSE):
-            return await self._store.dense_search(emb.vectors[0], self._s.dense_k, query.filters)
+            return await self._store.dense_search(
+                emb.vectors[0], self._s.dense_k, query.filters, space_id=space.space_id
+            )
 
     async def _lexical(self, query: RetrievalQuery, trace: TraceRecorder) -> list[SearchHit]:
         with trace.stage(Stage.RETRIEVE_LEXICAL):

@@ -1,4 +1,4 @@
-"""Command line: ``hybrid-rag db migrate | ingest | search | serve | eval run | eval compare``."""
+"""Command line: db, ingest, search, serve, worker, jobs, keys, embeddings and eval."""
 
 import asyncio
 import contextlib
@@ -13,12 +13,16 @@ from hybrid_rag import _async
 from hybrid_rag.auth.keys import SCOPES, ApiKeyRecord, Scope, generate_key
 from hybrid_rag.auth.store import PostgresKeyStore
 from hybrid_rag.config import Settings
-from hybrid_rag.domain.models import RetrievalQuery
-from hybrid_rag.factory import build_embedder, build_reranker, build_retriever, build_store
+from hybrid_rag.domain.models import EmbeddingSpace, RetrievalQuery
+from hybrid_rag.factory import build_reranker, build_retriever, build_space_router, build_store
 from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.ingestion.pipeline import IngestionPipeline
 from hybrid_rag.jobs.queue import STATUSES, IngestJob, JobStatus, PostgresJobQueue
+from hybrid_rag.observability.cost import PriceTable
 from hybrid_rag.observability.timing import TraceRecorder
+from hybrid_rag.spaces import switch
+from hybrid_rag.spaces.router import NoEmbedderError, SpaceRouter
+from hybrid_rag.storage.base import ChunkStore, SpaceError
 
 _T = TypeVar("_T")
 
@@ -31,6 +35,12 @@ keys_app = typer.Typer(no_args_is_help=True)
 jobs_app = typer.Typer(no_args_is_help=True)
 app.add_typer(jobs_app, name="jobs", help="Ingest jobs (stored in Postgres).")
 app.add_typer(keys_app, name="keys", help="API keys (stored in Postgres).")
+embeddings_app = typer.Typer(no_args_is_help=True)
+app.add_typer(
+    embeddings_app,
+    name="embeddings",
+    help="Embedding spaces: switch embedding models without downtime (Postgres).",
+)
 
 
 @eval_app.command("run")
@@ -432,6 +442,8 @@ def db_migrate(
             migrations_dir,
             embedding_model=s.embedding.model,
             embedding_dim=s.embedding.dimensions,
+            document_prefix=s.embedding.document_prefix,
+            query_prefix=s.embedding.query_prefix,
         )
     )
     typer.echo(json.dumps({"applied": applied}))
@@ -450,11 +462,13 @@ def ingest(
 
     async def run() -> None:
         store = await build_store(s)
+        router = build_space_router(s, store)
         try:
-            pipeline = IngestionPipeline(store, build_embedder(s.embedding), s.chunking)
+            pipeline = IngestionPipeline(store, router, s.chunking)
             for outcome in await pipeline.ingest(load_paths(paths)):
                 typer.echo(outcome.model_dump_json())
         finally:
+            await _close_router(router)
             await store.close()
 
     _async.run(run())
@@ -470,10 +484,9 @@ def search(
 
     async def run() -> None:
         store = await build_store(s)
+        router = build_space_router(s, store)
         try:
-            retriever = build_retriever(
-                s, store, build_embedder(s.embedding), build_reranker(s.reranker)
-            )
+            retriever = build_retriever(s, store, router, build_reranker(s.reranker))
             trace = TraceRecorder()
             result = await retriever.retrieve(RetrievalQuery(text=question, top_n=top_n), trace)
             typer.echo(
@@ -486,6 +499,7 @@ def search(
                 )
             )
         finally:
+            await _close_router(router)
             await store.close()
 
     _async.run(run())
@@ -503,6 +517,200 @@ def serve(
 
     config = uvicorn.Config(create_app(), host=host, port=port, log_level="warning")
     _async.run(uvicorn.Server(config).serve())
+
+
+# ------------------------------------------------------------------ embeddings ---
+
+
+async def _close_router(router: SpaceRouter) -> None:
+    for entry in router.embedders:
+        closer = getattr(entry.embedder, "aclose", None)
+        if closer is not None:
+            await closer()
+
+
+async def _with_spaces(
+    what: str, fn: Callable[[ChunkStore, SpaceRouter, Settings], Awaitable[_T]]
+) -> _T:
+    s = _postgres_settings(what)
+    store = await build_store(s)
+    router = build_space_router(s, store)
+    try:
+        return await fn(store, router, s)
+    except (SpaceError, NoEmbedderError) as exc:
+        typer.secho(str(exc), err=True, fg="red")
+        raise typer.Exit(code=1) from exc
+    finally:
+        await _close_router(router)
+        await store.close()
+
+
+def _space_json(space: EmbeddingSpace, **extra: object) -> dict[str, object]:
+    return {**space.model_dump(mode="json"), **extra}
+
+
+@embeddings_app.command("status")
+def embeddings_status() -> None:
+    """Every embedding space: state, model, coverage, index, and whether this config can embed
+    for it."""
+
+    async def run(store: ChunkStore, router: SpaceRouter, _: Settings) -> None:
+        for space in await store.list_spaces():
+            status = await store.space_status(space.space_id)
+            typer.echo(
+                json.dumps(
+                    _space_json(
+                        space,
+                        chunks=status.chunks,
+                        missing=status.missing,
+                        index_ready=status.index_ready,
+                        embedder_configured=router.embedder_for(space) is not None,
+                    )
+                )
+            )
+
+    _async.run(_with_spaces("embeddings commands", run))
+
+
+@embeddings_app.command("create")
+def embeddings_create() -> None:
+    """Register the HRAG_EMBEDDING_NEXT__* model as a new space. Writes start filling it now."""
+
+    async def run(store: ChunkStore, router: SpaceRouter, s: Settings) -> None:
+        if s.embedding_next is None:
+            typer.secho(
+                "set HRAG_EMBEDDING_NEXT__* (kind, model, dimensions, base_url, prefixes) to the "
+                "new model first; every API replica and worker needs it too",
+                err=True,
+                fg="red",
+            )
+            raise typer.Exit(code=2)
+        nxt = router.embedders[-1]
+        if len(router.embedders) < 2:
+            raise SpaceError("HRAG_EMBEDDING_NEXT__* describes the same space as HRAG_EMBEDDING__*")
+        space = await switch.create(store, nxt.spec)
+        typer.echo(json.dumps(_space_json(space, next="hybrid-rag embeddings backfill")))
+
+    _async.run(_with_spaces("embeddings commands", run))
+
+
+@embeddings_app.command("backfill")
+def embeddings_backfill(
+    space_id: Annotated[
+        int | None, typer.Option("--space", help="Default: the only building space.")
+    ] = None,
+    batch_size: Annotated[int | None, typer.Option(min=1, max=2048)] = None,
+) -> None:
+    """Embed every chunk the space lacks, then build its index. Safe to stop and rerun."""
+
+    async def run(store: ChunkStore, router: SpaceRouter, s: Settings) -> None:
+        spaces = await store.list_spaces()
+        if space_id is None:
+            building = [sp for sp in spaces if sp.state == "building"]
+            if len(building) != 1:
+                raise SpaceError(
+                    f"{len(building)} building spaces; pick one with --space "
+                    f"({', '.join(str(sp.space_id) for sp in spaces)})"
+                )
+            target = building[0]
+        else:
+            target = await switch.space(store, space_id)
+        embedder = router.embedder_for(target)
+        if embedder is None:
+            raise NoEmbedderError(
+                f"space {target.space_id} uses {target.describe()}; this config has no "
+                "embedder for it"
+            )
+
+        def progress(r: switch.BackfillReport) -> None:
+            typer.echo(
+                json.dumps({"batches": r.batches, "embedded": r.embedded, "added": r.added}),
+                err=True,
+            )
+
+        report = await switch.backfill(
+            store,
+            target,
+            embedder,
+            batch_size=batch_size or s.spaces.backfill_batch_size,
+            on_batch=progress,
+        )
+        cost = PriceTable.load(s.pricing_file).estimate(report.usage)
+        typer.echo(
+            json.dumps(
+                {
+                    "space_id": target.space_id,
+                    "embedded": report.embedded,
+                    "added": report.added,
+                    "tokens": report.tokens,
+                    "cost_usd": cost.usd,
+                    "cost_priced": cost.priced,
+                    "seconds": round(report.seconds, 1),
+                    "index_ready": report.index_ready,
+                    "next": f"hybrid-rag embeddings activate {target.space_id}",
+                }
+            )
+        )
+
+    _async.run(_with_spaces("embeddings commands", run))
+
+
+@embeddings_app.command("activate")
+def embeddings_activate(
+    space_id: int,
+    force: Annotated[
+        bool, typer.Option(help="Switch even if the smoke test is below its threshold.")
+    ] = False,
+    sample: Annotated[int | None, typer.Option(min=1, max=1000)] = None,
+) -> None:
+    """Switch queries to a complete space (also how to roll back to the standby space)."""
+
+    async def run(store: ChunkStore, router: SpaceRouter, s: Settings) -> None:
+        report = await switch.activate(
+            router,
+            store,
+            space_id,
+            sample=sample or s.spaces.smoke_sample,
+            k=s.spaces.smoke_k,
+            min_rate=s.spaces.smoke_min_rate,
+            force=force,
+        )
+
+        def smoke(r: switch.SmokeResult | None) -> dict[str, object] | None:
+            if r is None:
+                return None
+            return {"space_id": r.space_id, "found": r.found, "sampled": r.sampled, "k": r.k}
+
+        typer.echo(
+            json.dumps(
+                {
+                    "active": _space_json(report.space),
+                    "smoke_test": smoke(report.smoke),
+                    "previous_space_smoke_test": smoke(report.baseline),
+                    "replicas_switch_within_s": s.spaces.refresh_s,
+                }
+            )
+        )
+
+    _async.run(_with_spaces("embeddings commands", run))
+
+
+@embeddings_app.command("drop")
+def embeddings_drop(
+    space_id: int,
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation.")] = False,
+) -> None:
+    """Delete a standby or building space and its vectors. Re-creating it means re-embedding."""
+    if not yes:
+        typer.confirm(
+            f"Delete embedding space {space_id} and all of its vectors?", abort=True, err=True
+        )
+
+    async def run(store: ChunkStore, _: SpaceRouter, __: Settings) -> None:
+        dropped = await switch.drop(store, space_id)
+        typer.echo(json.dumps({"dropped": _space_json(dropped)}))
+
+    _async.run(_with_spaces("embeddings commands", run))
 
 
 if __name__ == "__main__":  # pragma: no cover
