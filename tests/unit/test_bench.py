@@ -1,6 +1,7 @@
 """Load-test tooling: simulated latency, the open-loop generator, the budget guard, the seeder."""
 
 import random
+import re
 import time
 
 import httpx
@@ -204,7 +205,10 @@ async def test_the_budget_stops_the_run_before_the_cap() -> None:
 
 def test_the_load_command_needs_a_step_size() -> None:
     result = CliRunner().invoke(cli, ["bench", "load", "--rates", "1"])
-    assert result.exit_code != 0 and "exactly one of --requests and --duration" in result.output
+    # Typer may render the error in a coloured, boxed panel that wraps the message.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    plain = " ".join(re.sub(r"[│╭╮╰╯─]", " ", plain).split())
+    assert result.exit_code == 2 and "exactly one of --requests and --duration" in plain
 
 
 # ------------------------------------------------------------------ seeder ---
