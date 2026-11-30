@@ -17,7 +17,7 @@ sees a fixed set of live spaces, and an activation's completeness check cannot r
 write that would leave a chunk without a vector.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Self
 
 import numpy as np
@@ -46,6 +46,7 @@ from hybrid_rag.storage.base import (
 from hybrid_rag.text import word_tokens
 
 SPACES_LOCK = 0x6872_6173  # "hras": shared by writes, exclusive for space changes
+_TIE_MARGIN = 16  # extra BM25 rows fetched so equal scores at the cut-off sort by key
 
 _COLS = (
     "chunk_key", "doc_id", "chunk_id", "ordinal", "doc_title", "text", "char_start", "char_end",
@@ -92,6 +93,21 @@ def dense_sql(space_id: int, dimensions: int, *, filtered: bool) -> str:
             ORDER BY {distance}
             LIMIT %(k)s
         ) hits ORDER BY score DESC, chunk_key
+    """
+
+
+def lexical_sql(*, filtered: bool) -> str:
+    """BM25 top rows. Ordered by the score alone, so pg_search can run a Top-K scan: with a
+    tie-breaker in ORDER BY it cannot, and fetches every matching row instead, which with
+    common words in a question is nearly the whole table (94 ms against 50 ms at 100k
+    chunks). The caller fetches a few extra rows and breaks ties by key. Params: q, n, f."""
+    where = " AND metadata @> %(f)s" if filtered else ""
+    return f"""
+        SELECT {_CHUNK_COLS}, pdb.score(chunk_key) AS score
+        FROM chunks
+        WHERE text ||| %(q)s{where}
+        ORDER BY score DESC
+        LIMIT %(n)s
     """
 
 
@@ -144,8 +160,16 @@ def _vector(v: Sequence[float], dims: int) -> np.ndarray[Any, np.dtype[np.float3
     return vec
 
 
-async def _configure(conn: AsyncConnection[Any]) -> None:
-    await register_vector_async(conn)
+def _configure(parallel_workers: int | None) -> Callable[[AsyncConnection[Any]], Awaitable[None]]:
+    async def configure(conn: AsyncConnection[Any]) -> None:
+        await register_vector_async(conn)
+        if parallel_workers is not None:
+            # Many small concurrent searches: fanning each out to parallel workers multiplies
+            # database CPU for latency that is hidden behind the query embedding anyway.
+            await conn.execute(f"SET max_parallel_workers_per_gather = {int(parallel_workers)}")
+            await conn.commit()
+
+    return configure
 
 
 class PostgresChunkStore:
@@ -154,10 +178,21 @@ class PostgresChunkStore:
         self._dims: dict[int, int] = {}  # space id -> dimensions; both never change
 
     @classmethod
-    async def connect(cls, url: str, *, min_size: int = 1, max_size: int = 10) -> Self:
+    async def connect(
+        cls,
+        url: str,
+        *,
+        min_size: int = 1,
+        max_size: int = 10,
+        parallel_workers: int | None = 0,
+    ) -> Self:
         """Open a pool. Run migrations first: type registration needs the vector extension."""
         pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
-            url, min_size=min_size, max_size=max_size, open=False, configure=_configure
+            url,
+            min_size=min_size,
+            max_size=max_size,
+            open=False,
+            configure=_configure(parallel_workers),
         )
         await pool.open(wait=True, timeout=30.0)
         return cls(pool)
@@ -322,19 +357,16 @@ class PostgresChunkStore:
     ) -> list[SearchHit]:
         if k <= 0 or not word_tokens(query):
             return []
-        where = " AND metadata @> %(f)s" if filters else ""
-        sql = f"""
-            SELECT {_CHUNK_COLS}, pdb.score(chunk_key) AS score
-            FROM chunks
-            WHERE text ||| %(q)s{where}
-            ORDER BY score DESC, chunk_key
-            LIMIT %(k)s
-        """
-        params: dict[str, Any] = {"q": query, "k": k, "f": Jsonb(filters or {})}
+        sql = lexical_sql(filtered=bool(filters))
+        params: dict[str, Any] = {"q": query, "n": k + _TIE_MARGIN, "f": Jsonb(filters or {})}
         async with self._pool.connection() as conn:
             cur = await conn.execute(sql, params)
             rows = await cur.fetchall()
-        return [SearchHit(_chunk(r), float(r[11])) for r in rows]
+        hits = sorted(
+            (SearchHit(_chunk(r), float(r[11])) for r in rows),
+            key=lambda h: (-h.score, h.chunk.key),
+        )
+        return hits[:k]
 
     # ------------------------------------------------------------- embedding spaces ---
 

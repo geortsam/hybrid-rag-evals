@@ -9,8 +9,7 @@ from hybrid_rag.auth.store import InMemoryKeyStore, KeyStore, PostgresKeyStore
 from hybrid_rag.config import AuthSettings, Settings
 from hybrid_rag.factory import (
     build_embedder,
-    build_llm,
-    build_reranker,
+    build_providers,
     build_retriever,
     build_store,
 )
@@ -91,6 +90,7 @@ class Container:
 
     @classmethod
     async def build(cls, settings: Settings) -> "Container":
+        embedder, reranker, llm = build_providers(settings)  # fails fast on bad config
         store = await build_store(settings)
         keys: KeyStore | None = None
         if settings.auth.enabled and settings.store.backend == "postgres":
@@ -103,9 +103,9 @@ class Container:
         return cls.assemble(
             settings,
             store=store,
-            embedder=build_embedder(settings.embedding),
-            reranker=build_reranker(settings.reranker),
-            llm=build_llm(settings.llm),
+            embedder=embedder,
+            reranker=reranker,
+            llm=llm,
             keys=keys,
             jobs=jobs,
             next_embedder=(

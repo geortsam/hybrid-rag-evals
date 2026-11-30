@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hybrid_rag.domain.models import ChunkingConfig
@@ -16,7 +16,17 @@ class _Section(BaseModel):
 class DatabaseSettings(_Section):
     url: str = "postgresql://rag:rag@localhost:5432/rag"
     pool_min_size: int = 1
-    pool_max_size: int = 10
+    pool_max_size: int = Field(
+        default=10,
+        description="Connections per process. Searches hold one for about 0.1 s, so size it "
+        "to at least peak requests per second x 0.1 (see docs/performance.md).",
+    )
+    parallel_workers_per_query: Annotated[int, Field(ge=0)] | None = Field(
+        default=0,
+        description="max_parallel_workers_per_gather for this service's connections. 0: each "
+        "search runs in one process, which under concurrent load costs about a third of the "
+        "database CPU of fanning out. None keeps the server's setting.",
+    )
 
 
 class StoreSettings(_Section):
@@ -174,6 +184,37 @@ class SpacesSettings(_Section):
     )
 
 
+LatencyPair = tuple[Annotated[float, Field(gt=0)], Annotated[float, Field(gt=0)]]
+
+
+class SimulatedLatency(_Section):
+    """Make the fake providers wait like real ones, for load tests (`hybrid-rag bench`).
+
+    Each value is the (median, p95) of a log-normal delay in milliseconds; unset means no
+    delay. Only allowed with `kind: fake` providers: real ones have real latency.
+    """
+
+    embed_ms: LatencyPair | None = None
+    rerank_ms: LatencyPair | None = None
+    generate_ms: LatencyPair | None = None
+    first_token_share: Annotated[float, Field(gt=0.0, le=1.0)] = Field(
+        default=0.3, description="Streaming: share of the generation delay before the first token."
+    )
+    seed: int | None = None
+
+    @model_validator(mode="after")
+    def _median_below_p95(self) -> "SimulatedLatency":
+        for name in ("embed_ms", "rerank_ms", "generate_ms"):
+            pair = getattr(self, name)
+            if pair is not None and pair[0] > pair[1]:
+                raise ValueError(f"{name}: the median must not exceed the p95")
+        return self
+
+    @property
+    def enabled(self) -> bool:
+        return any(p is not None for p in (self.embed_ms, self.rerank_ms, self.generate_ms))
+
+
 class StaticKey(_Section):
     """A key configured by hash, for deployments without a key table (or as a break-glass)."""
 
@@ -233,6 +274,7 @@ class Settings(BaseSettings):
         "of the two the active space uses, and write vectors for both.",
     )
     spaces: SpacesSettings = SpacesSettings()
+    fake_latency: SimulatedLatency = SimulatedLatency()
     llm: LLMSettings = LLMSettings()
     reranker: RerankerSettings = RerankerSettings()
     retrieval: RetrievalSettings = RetrievalSettings()

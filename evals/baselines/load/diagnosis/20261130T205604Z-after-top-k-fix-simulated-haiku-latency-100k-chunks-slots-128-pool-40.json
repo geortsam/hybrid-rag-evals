@@ -1,0 +1,163 @@
+{
+  "run_id": "20261130T205604Z-after-top-k-fix-simulated-haiku-latency-100k-chunks-slots-128-pool-40",
+  "label": "after Top-K fix: simulated Haiku latency, 100k chunks, slots 128, pool 40",
+  "started_at": "2026-11-30T20:56:04.713659Z",
+  "git_sha": "d932fbc",
+  "target": "http://127.0.0.1:8100",
+  "endpoint": "query",
+  "server": {
+    "status": "ready",
+    "chunks": 100133,
+    "store": "postgres",
+    "embedding_space": {
+      "space_id": 1,
+      "model": "fake-hashing",
+      "dimensions": 256
+    },
+    "ingest_queue": {
+      "queued": 0,
+      "running": 0,
+      "failed": 0,
+      "oldest_queued_s": null
+    }
+  },
+  "questions": 156,
+  "seed": 7,
+  "steps": [
+    {
+      "offered_rps": 64.0,
+      "requests": 1280,
+      "ok": 1280,
+      "errors": {},
+      "skipped_for_budget": 0,
+      "wall_s": 21.92,
+      "throughput_rps": 58.38,
+      "latency_ms": {
+        "p50": 1645.8,
+        "p95": 2257.3,
+        "p99": 2649.6,
+        "max": 3128.8
+      },
+      "server_ms": {
+        "p50": 1624.9,
+        "p95": 2230.1,
+        "p99": 2627.1,
+        "max": 3109.7
+      },
+      "stage_p50_ms": {
+        "embed_query": 396.8,
+        "fuse": 0.5,
+        "generate": 784.5,
+        "rerank": 386.7,
+        "retrieve_dense": 17.2,
+        "retrieve_lexical": 49.2,
+        "verify_citations": 0.1
+      },
+      "stage_p95_ms": {
+        "embed_query": 453.5,
+        "fuse": 0.7,
+        "generate": 1271.6,
+        "rerank": 834.8,
+        "retrieve_dense": 47.6,
+        "retrieve_lexical": 137.6,
+        "verify_citations": 0.2
+      },
+      "first_sentence_ms": null,
+      "abstained": 596,
+      "max_send_lag_ms": 25.9,
+      "cost_usd": 0.0
+    },
+    {
+      "offered_rps": 96.0,
+      "requests": 1920,
+      "ok": 1920,
+      "errors": {},
+      "skipped_for_budget": 0,
+      "wall_s": 23.42,
+      "throughput_rps": 81.97,
+      "latency_ms": {
+        "p50": 2419.3,
+        "p95": 3573.3,
+        "p99": 3973.4,
+        "max": 4540.6
+      },
+      "server_ms": {
+        "p50": 1781.2,
+        "p95": 2433.3,
+        "p99": 2786.8,
+        "max": 4116.4
+      },
+      "stage_p50_ms": {
+        "embed_query": 408.6,
+        "fuse": 0.5,
+        "generate": 786.3,
+        "rerank": 398.5,
+        "retrieve_dense": 114.3,
+        "retrieve_lexical": 177.9,
+        "verify_citations": 0.1
+      },
+      "stage_p95_ms": {
+        "embed_query": 468.5,
+        "fuse": 0.6,
+        "generate": 1294.8,
+        "rerank": 849.6,
+        "retrieve_dense": 341.1,
+        "retrieve_lexical": 392.5,
+        "verify_citations": 0.2
+      },
+      "first_sentence_ms": null,
+      "abstained": 899,
+      "max_send_lag_ms": 16.7,
+      "cost_usd": 0.0
+    },
+    {
+      "offered_rps": 128.0,
+      "requests": 2560,
+      "ok": 2013,
+      "errors": {
+        "503": 543,
+        "error:ReadError": 4
+      },
+      "skipped_for_budget": 0,
+      "wall_s": 25.05,
+      "throughput_rps": 80.35,
+      "latency_ms": {
+        "p50": 4839.8,
+        "p95": 5663.1,
+        "p99": 6134.1,
+        "max": 7478.2
+      },
+      "server_ms": {
+        "p50": 1871.6,
+        "p95": 2709.6,
+        "p99": 3126.3,
+        "max": 3870.7
+      },
+      "stage_p50_ms": {
+        "embed_query": 408.8,
+        "fuse": 0.5,
+        "generate": 805.2,
+        "rerank": 394.5,
+        "retrieve_dense": 139.3,
+        "retrieve_lexical": 200.3,
+        "verify_citations": 0.1
+      },
+      "stage_p95_ms": {
+        "embed_query": 467.8,
+        "fuse": 0.6,
+        "generate": 1275.8,
+        "rerank": 828.4,
+        "retrieve_dense": 841.2,
+        "retrieve_lexical": 738.7,
+        "verify_citations": 0.2
+      },
+      "first_sentence_ms": null,
+      "abstained": 957,
+      "max_send_lag_ms": 66.7,
+      "cost_usd": 0.0
+    }
+  ],
+  "stopped": "saturated at 128 rps: 21% errors",
+  "cost_usd": 0.0,
+  "budget_usd": null
+}

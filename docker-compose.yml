@@ -32,6 +32,9 @@ services:
       POSTGRES_USER: rag
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
+    # Parallel HNSW builds use shared memory up to maintenance_work_mem (~1 GB in this image).
+    # Docker's 64 MB default fails them on large corpora ("could not resize shared memory").
+    shm_size: 2gb
     ports: ["5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
@@ -61,7 +64,10 @@ services:
   api:
     <<: *app-env
     build: .
-    command: ["uvicorn", "hybrid_rag.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    # --limit-concurrency sheds overload with an immediate 503 instead of queueing until clients
+    # time out. 400 is about 1.5 x the measured capacity of one process (96 rps x 2.3 s p95);
+    # see docs/performance.md to size it for your models.
+    command: ["uvicorn", "hybrid_rag.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "400"]
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }

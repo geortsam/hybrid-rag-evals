@@ -21,7 +21,7 @@ from hybrid_rag.spaces import switch
 from hybrid_rag.spaces.router import SpaceEmbedder, SpaceRouter, spec_of
 from hybrid_rag.storage.memory import InMemoryChunkStore
 from hybrid_rag.storage.migrations import MigrationError, migrate
-from hybrid_rag.storage.postgres import PostgresChunkStore, dense_sql, index_name
+from hybrid_rag.storage.postgres import PostgresChunkStore, dense_sql, index_name, lexical_sql
 from hybrid_rag.text import normalize_text, sha256_hex
 from tests.conftest import CORPUS, DIMS
 from tests.pg.conftest import EMBED_MODEL, MIGRATIONS
@@ -274,3 +274,53 @@ def test_the_embeddings_commands(migrated_url: str, monkeypatch: pytest.MonkeyPa
     dropped = cli.invoke(app, ["embeddings", "drop", "1", "--yes"])
     assert dropped.exit_code == 0 and lines(dropped)[0]["dropped"]["space_id"] == 1  # type: ignore[index]
     assert [s["space_id"] for s in lines(cli.invoke(app, ["embeddings", "status"]))] == [2]
+
+
+async def test_bm25_queries_use_the_top_k_scan(
+    pg_store: PostgresChunkStore, migrated_url: str
+) -> None:
+    """Ordering BM25 by score alone lets pg_search stop after the top rows. With a
+    tie-breaker column in ORDER BY it fetches every match, nearly the whole table for a
+    question full of common words: the bottleneck the load test found."""
+    await IngestionPipeline(pg_store, OLD, CHUNKING).ingest(CORPUS)
+    params = {"q": "What is the policy for refunds", "n": 10}
+    async with await psycopg.AsyncConnection.connect(migrated_url) as conn:
+        for filters in ({}, {"trust": "official"}):
+            cur = await conn.execute(
+                "EXPLAIN " + lexical_sql(filtered=bool(filters)), {**params, "f": Jsonb(filters)}
+            )
+            plan = "\n".join(r[0] for r in await cur.fetchall())
+            assert "TopK" in plan, plan
+        await conn.execute("SET paradedb.planner_warnings = off")
+        cur = await conn.execute(
+            "EXPLAIN SELECT chunk_key, pdb.score(chunk_key) AS score FROM chunks "
+            "WHERE text ||| %(q)s ORDER BY score DESC, chunk_key LIMIT %(n)s",
+            params,
+        )
+        assert "TopK" not in "\n".join(r[0] for r in await cur.fetchall())
+    hits = await pg_store.lexical_search("What is the policy for refunds", 3)
+    assert [h.score for h in hits] == sorted((h.score for h in hits), reverse=True)
+
+
+async def test_searches_run_without_parallel_workers_by_default(migrated_url: str) -> None:
+    async def setting(store: PostgresChunkStore) -> str:
+        async with store._pool.connection() as conn:
+            cur = await conn.execute("SHOW max_parallel_workers_per_gather")
+            row = await cur.fetchone()
+            assert row is not None
+            return str(row[0])
+
+    async with await psycopg.AsyncConnection.connect(migrated_url) as conn:
+        cur = await conn.execute("SHOW max_parallel_workers_per_gather")
+        row = await cur.fetchone()
+        assert row is not None
+        server_default = str(row[0])
+    store = await PostgresChunkStore.connect(migrated_url, max_size=1)
+    kept = await PostgresChunkStore.connect(migrated_url, max_size=1, parallel_workers=None)
+    try:
+        assert await setting(store) == "0"
+        assert await setting(kept) == server_default
+        await IngestionPipeline(store, OLD, CHUNKING).ingest(CORPUS[:1])  # still writable
+    finally:
+        await store.close()
+        await kept.close()
