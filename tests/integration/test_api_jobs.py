@@ -36,7 +36,7 @@ def settings(**extra: object) -> Settings:
 def container(s: Settings, **kw: object) -> Container:
     return Container.assemble(
         s,
-        store=InMemoryChunkStore(DIMS),
+        store=InMemoryChunkStore(),
         embedder=HashingEmbedder(DIMS),
         reranker=OverlapReranker(),
         llm=ExtractiveLLM(),

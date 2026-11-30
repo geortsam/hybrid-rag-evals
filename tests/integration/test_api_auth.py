@@ -63,7 +63,7 @@ async def setup() -> AsyncIterator[tuple[httpx.AsyncClient, Keys, InMemoryKeySto
     )
     container = Container.assemble(
         settings,
-        store=InMemoryChunkStore(DIMS),
+        store=InMemoryChunkStore(),
         embedder=HashingEmbedder(DIMS),
         reranker=OverlapReranker(),
         llm=ExtractiveLLM(),

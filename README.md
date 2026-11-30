@@ -10,6 +10,9 @@ A retrieval-augmented generation service that **only answers what its documents 
   passages the model was actually shown; unsupported sentences and invented ids are removed.
 - **Streaming answers** over server-sent events. Each sentence is sent as soon as it passes
   the citation check, so nothing a client shows ever has to be taken back.
+- **Zero-downtime embedding model switches**: the new model fills in the background
+  while the current one serves; the switch is one transaction after a completeness
+  check and a smoke test, and rolling back is instant.
 - **Background ingestion**: a Postgres job queue (`FOR UPDATE SKIP LOCKED`) with leases,
   retries with backoff, a dead-letter list and any number of workers. `?wait=true` keeps
   synchronous ingestion for small batches.
@@ -33,8 +36,8 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 437 tests (406 offline in about 11 s,
-plus 31 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 468 tests (425 offline in about 12 s,
+plus 43 against a real Postgres).
 
 ---
 
@@ -161,6 +164,7 @@ src/hybrid_rag/
 ├── factory.py               composition root: settings → concrete adapters
 ├── ingestion/               normalisation, tokenizers, structure-aware chunking, idempotent pipeline
 ├── storage/                 ChunkStore protocol · in-memory BM25/cosine · Postgres · migration runner
+├── spaces/                  embedding spaces: which model serves queries · switch (backfill, smoke test, activate)
 ├── retrieval/               RRF (pure function) · HybridRetriever with fail-open/fail-closed policy
 ├── generation/              prompt assembly · abstention gate · citation verifier · sentence releaser · answerer · fake LLMs
 ├── providers/               embedding / rerank / chat (and streaming) protocols + OpenAI-compat, Anthropic, cross-encoder
@@ -176,7 +180,7 @@ evals/
 ├── configs/                 offline.yaml · offline-v2.yaml (CI gates) · openrouter-*.yaml · local-ollama.yaml
 ├── cassettes/               recorded real-model responses (replay = free, offline, exact)
 └── baselines/               reference reports: offline (v1) · v1/ (retired) · v2/ (current)
-migrations/                  0001 schema, HNSW + BM25, pinned embedding space · 0002 trust · 0003 keys · 0004 jobs
+migrations/                  0001 schema, HNSW + BM25 · 0002 trust · 0003 keys · 0004 jobs · 0005 embedding spaces
 tests/                       unit/ · contract/ (shared store behaviour) · integration/ · pg/
 ```
 
@@ -189,7 +193,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 406 tests, offline, ~11 s
+pytest                                              # 425 tests, offline, ~12 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -245,7 +249,7 @@ and `HRAG_LLM__API_KEY`, and the same for `HRAG_EMBEDDING__*`. For Anthropic, se
 | `POST /v1/query/stream` | The same answer as server-sent events, one verified sentence at a time. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
 | `GET` / `DELETE /v1/documents/{doc_id}` | Inspect or remove a document and all of its chunks. |
-| `GET /healthz`, `GET /readyz` | Liveness, and readiness (the store answers). No key needed. |
+| `GET /healthz`, `GET /readyz` | Liveness, and readiness: the store answers and this replica can embed for the active embedding space. No key needed. |
 
 ```bash
 curl -s localhost:8000/v1/query -H 'content-type: application/json' \
@@ -412,6 +416,65 @@ in `keys list`. Only a SHA-256 of the key is stored, and keys are compared in co
 Each key has a token bucket: `HRAG_AUTH__REQUESTS_PER_MINUTE` (default 60), which a key can
 override, with bursts of up to `HRAG_AUTH__BURST` (default 20). Successful responses carry
 `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+
+### Switching embedding models
+
+Vectors from different models cannot be compared, so a new embedding model means
+re-embedding every chunk. Here that happens in the background while the current model keeps
+serving, and the switch itself is one transaction:
+
+```bash
+# Every API replica and worker gets the new model next to the current one, e.g.
+#   HRAG_EMBEDDING_NEXT__MODEL=text-embedding-3-small HRAG_EMBEDDING_NEXT__DIMENSIONS=1536
+hybrid-rag embeddings create        # registers it as a "building" space; writes now fill it too
+hybrid-rag embeddings backfill      # embeds the existing chunks, resumable; then builds its index
+hybrid-rag embeddings activate 2    # checks, smoke-tests and switches; space 1 goes to standby
+hybrid-rag embeddings activate 1    # rollback, instant
+hybrid-rag embeddings drop 1        # once you are sure; then promote the new model to HRAG_EMBEDDING__*
+hybrid-rag embeddings status        # each space: state, coverage, index, embedder configured here
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> building: embeddings create
+    building --> active: embeddings activate (complete, index valid, smoke test)
+    active --> standby: another space is activated
+    standby --> active: embeddings activate (rollback)
+    building --> [*]: embeddings drop
+    standby --> [*]: embeddings drop
+```
+
+- **A space is a model, its size and its task prefixes.** Changing any of them is a new
+  space. Vectors live in `chunk_embeddings`, one row per space and chunk, and each space has
+  its own partial HNSW index, so spaces of different sizes share one table.
+- **No write can skip a space.** Every ingest writes vectors for every live space in one
+  transaction, and the store refuses a write that misses one: a space created mid-write
+  makes the writer re-read the spaces and embed again. Writes hold a shared lock and space
+  changes an exclusive one, so the completeness check at activation cannot race a write.
+- **The backfill never overwrites.** It fills only chunks that still lack a vector; a
+  document rewritten meanwhile already carries a fresher one. Stop and rerun it at any time.
+  It reports tokens and estimated cost, then builds the index with `CREATE INDEX
+  CONCURRENTLY` (writes are not blocked), replacing an index a failed build left invalid.
+- **Activation is checked.** Every chunk must have a vector and the index must be valid.
+  Then a smoke test searches for 50 sampled chunks by their own text in the new space;
+  below 90% in the top 10, the switch is refused unless you pass `--force`. The current
+  space's score is shown next to it. This catches a different model behind the URL or wrong
+  prefixes before users do.
+- **Replicas follow within seconds.** Each process re-reads the active space every
+  `HRAG_SPACES__REFRESH_S` (5 s) and embeds queries with the matching model. A replica
+  without an embedder for the active space answers from BM25 (`degraded: ["dense"]`) and
+  returns 503 from `/readyz`, so the load balancer takes it out of rotation.
+- **Rollback is instant.** The old space stays on standby and keeps receiving writes, so
+  activating it again needs no backfill. When the new model has proven itself, drop the old
+  space, set `HRAG_EMBEDDING__*` to the new model and remove `HRAG_EMBEDDING_NEXT__*`.
+  `db migrate` accepts any live space in `HRAG_EMBEDDING__*` and refuses a model the
+  database has no space for.
+- **Upgrading.** Migration 0005 moves existing vectors into space 1 without re-embedding
+  and records the prefixes from the settings. Document fingerprints no longer include the
+  model; old ones are recognised and upgraded in place, so nothing is re-embedded.
+
+The cost is one embedding pass over the corpus, plus a second embedding call per ingest
+while two spaces are live.
 
 ---
 
@@ -787,8 +850,11 @@ that matter most:
 | Setting | Default | Notes |
 |---|---|---|
 | `HRAG_STORE__BACKEND` | `memory` | `postgres` for production. |
-| `HRAG_EMBEDDING__KIND` / `MODEL` / `DIMENSIONS` | `openai_compatible` / `nomic-embed-text` / `768` | The dimension is fixed by the migration. Changing model or dimension requires a re-index, and the migrator refuses to mix them. |
-| `HRAG_EMBEDDING__QUERY_PREFIX` / `DOCUMENT_PREFIX` | empty | For asymmetric models (nomic: `search_query: ` / `search_document: `). |
+| `HRAG_EMBEDDING__KIND` / `MODEL` / `DIMENSIONS` | `openai_compatible` / `nomic-embed-text` / `768` | The current model. Changing it is a switch ([Switching embedding models](#switching-embedding-models)); `db migrate` refuses a model the database has no space for. |
+| `HRAG_EMBEDDING_NEXT__*` | unset | The second model during a switch, with the same fields. Every replica and worker needs it while its space exists. |
+| `HRAG_EMBEDDING__QUERY_PREFIX` / `DOCUMENT_PREFIX` | empty | For asymmetric models (nomic: `search_query: ` / `search_document: `). Part of the space: changing them is a switch too. |
+| `HRAG_SPACES__REFRESH_S` | 5 | How long a process trusts its view of the active space, so how quickly replicas follow a switch. |
+| `HRAG_SPACES__SMOKE_SAMPLE` / `SMOKE_K` / `SMOKE_MIN_RATE` | 50 / 10 / 0.9 | The pre-switch smoke test: sampled chunks that must find themselves in the top k. |
 | `HRAG_RERANKER__KIND` | `cross_encoder_local` | `http` (TEI, or Cohere-style for vLLM / Jina), `none`, `fake`. |
 | `HRAG_LLM__KIND` | `openai_compatible` | `anthropic`, `fake`. |
 | `HRAG_LLM__STREAM_USAGE` | `true` | Ask for token usage at the end of a stream (`stream_options.include_usage`). Turn off for servers that reject the option; streamed calls then report no tokens. |
@@ -857,7 +923,7 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 ## Testing
 
 ```bash
-pytest                    # unit + integration: offline, in-memory store, fake providers (~11 s)
+pytest                    # unit + integration: offline, in-memory store, fake providers (~12 s)
 pytest -m pg              # Postgres: starts ParadeDB via testcontainers (or set HRAG_TEST_DATABASE_URL)
 mypy src tests && ruff check src tests && ruff format --check src tests
 ```
@@ -867,7 +933,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Chunking | Chunks are exact slices of the text; token-limit, overlap and section-boundary invariants (property-style, several seeds); code fences; abbreviations; hard splits down to character windows. |
 | RRF | Exact scores, weights, deterministic ties, duplicate handling, items in both lists beating items in one. |
 | BM25 | Hand-computed scores, IDF, removals keeping statistics consistent. |
-| Stores | One **contract suite** run against both backends: replace semantics, cascades, filters, queries that look like query syntax, and dimension guards. Postgres rankings are also checked against the in-memory backend as an oracle. |
+| Stores | One **contract suite** run against both backends: replace semantics, cascades, filters, queries that look like query syntax, dimension guards, and embedding spaces (writes must cover every live space, a backfill that never overwrites, activation, rollback, drop). Postgres rankings are also checked against the in-memory backend as an oracle. |
 | BM25 parity | On all 46 golden v1 questions, ParadeDB and the in-memory index agree on the top-1 lexical hit 100% of the time and share 94.8% of the top 5 and 98.3% of the top 10. The full offline eval on Postgres produces the same summary and the same 46 answers as in memory. Thresholds sit just below these numbers, so an image upgrade that changes rankings fails. |
 | Retrieval | Score lineage, filters, weights, dense outage (continue on BM25), reranker outage (confidence 0), storage errors not swallowed. |
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
@@ -875,6 +941,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
 | Jobs | One **contract suite** for both queues: FIFO, exclusive concurrent claims, owner-only completion, backoff before retry, dead-letter and manual retry, takeover after an expired lease, failure when the last lease expires, stats. Worker: outcomes, retry after a provider outage, no retry for bad input, attempts running out, the heartbeat keeping a lease through slow work, the run loop. API: 202 → poll → succeeded, `wait=true`, queue depth in `/readyz`, scopes and `submitted_by`, and the in-process worker under the real lifespan. Postgres: ten workers on six jobs, the lease check constraint, `worker --once` and `jobs` commands. |
 | Streaming | Releaser: for 22 hand-written edge cases and 600 random texts, any chunking streams exactly the sentences full verification keeps, rebuilds the same text, and never releases an uncited sentence; citations after the full stop and citation-only lines are waited for; `reject` releases nothing early. Answerer: the streamed answer, verification, context and trace stages equal `answer()` for the same output; event order; repairs as `revised`; gate and model abstentions; a mid-stream failure; closing early closes the model stream and frees the generation slot; providers without streaming. Adapters: OpenAI-compatible deltas, usage on the final chunk, `stream_usage=false`, errors, closing the HTTP stream early; Anthropic text stream and final message. Cassette: streamed and plain calls share a recording. API: SSE format and headers, `done` equal to `POST /v1/query`, `error` events without internal details, pre-stream failures as plain HTTP errors, validation, scopes and rate limits, logs, and client disconnects under both ASGI 2.3 and 2.4 closing the model stream. |
+| Embedding spaces | Router: the first space comes from the first model, a cached view with refresh, missing embedders named, prefixes part of a space's identity, BM25 fallback without the active model. A full switch in memory while serving: writes during the build, resumable backfill, refusal before completion, smoke test with a baseline, replicas switching only after `refresh_s`, standby still written, rollback, drop. The smoke test blocking a broken model unless forced; a write racing a new space retried without re-embedding for the old one; writes racing a backfill and an activation leaving no gaps; `/readyz`. Postgres: the 0005 upgrade of a single-space database (vectors moved, nothing re-embedded, prefixes adopted, same rankings, fingerprints upgraded); the planner using each space's partial HNSW index at 3,000 chunks, with and without a filter; `migrate` accepting any live space; a switch under concurrent writes, one writer with a stale view; a failed concurrent index build rebuilt; every `embeddings` command. Mutations of the write check and of the never-overwrite rule fail the suite. |
 | Auth | Key format, hashing and constant-time match; scopes per route, with `admin` implying all; 401 for missing, malformed, unknown, tampered and revoked keys; 403 for a missing scope; 429 with `Retry-After` and per-key buckets that refill; `X-API-Key` alternative; logs name the key but never contain it; last use recorded at most once a minute; Postgres key table, check constraints, and the `keys` CLI. |
 | Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
@@ -909,8 +976,14 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
   BM25 results (fail open, marked `degraded`). A reranker outage makes it abstain (fail
   closed), because an uncalibrated score must never be what allows generation.
 - **Idempotent ingestion by fingerprint.** The fingerprint covers content, title, metadata,
-  chunker version, chunking settings and embedding model. Re-ingesting unchanged documents
-  costs nothing, and any change that affects vectors forces a rebuild.
+  chunker version and chunking settings. Re-ingesting unchanged documents costs nothing,
+  and any change to the chunks forces a rebuild. The embedding model is not part of it:
+  which models have a vector for each chunk is the embedding spaces' job.
+- **One vectors table, a partial index per model.** pgvector's untyped `vector` column
+  holds any size, and a partial HNSW index on `embedding::vector(n) WHERE space_id = k`
+  gives each model its own index. Queries repeat the cast and a literal space id so the
+  planner can match it (a bound parameter would hide which index applies). A table per
+  model would mean schema changes on every switch.
 - **Evals reuse the API's wiring.** The runner builds the same `Container`, so what is measured
   is what is served. Retrieval is scored at depth `max(k)`, while the prompt stays capped by
   `max_context_chunks`.
@@ -940,8 +1013,10 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
   connection means asking again. A citation repair replaces the streamed answer in one
   `revised` event rather than sentence by sentence. The eval harness measures the plain
   path; the streamed answer is the same by construction and by test.
-- One active embedding space per database. Zero-downtime model migration (dual-write, then a
-  switch) is not built yet.
+- A model switch re-embeds the whole corpus, and while two spaces exist every ingest
+  embeds twice. There is no `halfvec` support, so models above 2,000 dimensions need
+  truncating first (Matryoshka). Two backfills of one space at once are safe but pay
+  twice.
 - Ingest jobs carry their documents in the queue row, so very large batches load the
   database; there are no job priorities, and progress is reported per job, not per
   document.

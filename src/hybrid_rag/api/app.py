@@ -39,7 +39,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
             "app.started",
             version=__version__,
             store=settings.store.backend,
-            embedding_model=c.embedder.model,
+            embedding_models=[e.spec.describe() for e in c.spaces.embedders],
             llm_model=c.llm.model,
             reranker=c.reranker.name if c.reranker else None,
             api_worker=worker_task is not None,
