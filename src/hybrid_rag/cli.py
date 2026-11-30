@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, TypeVar, cast
@@ -41,6 +42,8 @@ app.add_typer(
     name="embeddings",
     help="Embedding spaces: switch embedding models without downtime (Postgres).",
 )
+bench_app = typer.Typer(no_args_is_help=True)
+app.add_typer(bench_app, name="bench", help="Load testing: seed a large corpus, measure latency.")
 
 
 @eval_app.command("run")
@@ -505,6 +508,18 @@ def search(
     _async.run(run())
 
 
+# select() on Windows handles at most 512 sockets, and the event loop dies past that. Each
+# request in flight holds about two (the client's, and one to a model provider), and the
+# database pool needs some too, so shed load well before.
+WINDOWS_CONCURRENCY_LIMIT = 200
+
+
+def serve_concurrency_limit(requested: int | None, platform: str) -> int | None:
+    if requested is not None:
+        return requested
+    return WINDOWS_CONCURRENCY_LIMIT if platform == "win32" else None
+
+
 @app.command()
 def serve(
     host: Annotated[str, typer.Option()] = "127.0.0.1",
@@ -518,14 +533,26 @@ def serve(
             "the in-memory store, which starts empty.",
         ),
     ] = None,
+    limit_concurrency: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Answer 503 at once beyond this many concurrent connections (load shedding). "
+            f"Default: no limit, except {WINDOWS_CONCURRENCY_LIMIT} on Windows, whose "
+            "selector event loop crashes past 512 sockets.",
+        ),
+    ] = None,
 ) -> None:
     """Run the API with uvicorn on a psycopg-compatible event loop (works on Windows)."""
     import uvicorn
 
     from hybrid_rag.api.app import create_app
 
+    limit = serve_concurrency_limit(limit_concurrency, sys.platform)
     app_ = create_app(preload=ingest or ())
-    config = uvicorn.Config(app_, host=host, port=port, log_level="warning")
+    config = uvicorn.Config(
+        app_, host=host, port=port, log_level="warning", limit_concurrency=limit
+    )
     _async.run(uvicorn.Server(config).serve())
 
 
@@ -721,6 +748,147 @@ def embeddings_drop(
         typer.echo(json.dumps({"dropped": _space_json(dropped)}))
 
     _async.run(_with_spaces("embeddings commands", run))
+
+
+# ------------------------------------------------------------------ bench ---
+
+
+@bench_app.command("seed")
+def bench_seed(
+    docs: Annotated[int, typer.Option(min=0, help="Synthetic documents to add.")] = 10_000,
+    sections: Annotated[int, typer.Option(min=1, help="Sections, so chunks, per document.")] = 10,
+    corpus: Annotated[
+        Path, typer.Option(exists=True, help="Real documents to include (and take words from).")
+    ] = Path("evals/corpus/orbitra_v2"),
+    seed: int = 7,
+    concurrency: Annotated[int, typer.Option(min=1, max=64)] = 8,
+    defer_index: Annotated[
+        bool, typer.Option(help="Drop the active space's index while seeding, rebuild it after.")
+    ] = True,
+) -> None:
+    """Fill the Postgres store with the real corpus plus synthetic documents, for load tests."""
+    import time
+
+    import psycopg
+
+    from hybrid_rag.bench.seed import seed_documents, synthetic_documents, vocabulary
+    from hybrid_rag.storage.postgres import index_name
+
+    s = _postgres_settings("bench seed")
+
+    async def run() -> None:
+        store = await build_store(s)
+        router = build_space_router(s, store)
+        try:
+            real = load_paths([corpus])
+            words, weights = vocabulary([d.text for d in real])
+            synthetic = synthetic_documents(docs, sections, words, weights, seed=seed)
+            space, _ = await router.active()
+            if defer_index:
+                async with await psycopg.AsyncConnection.connect(
+                    s.database.url, autocommit=True
+                ) as conn:
+                    await conn.execute(f"DROP INDEX IF EXISTS {index_name(space.space_id)}")
+            started = time.perf_counter()
+            pipeline = IngestionPipeline(store, router, s.chunking)
+            await pipeline.ingest(real)
+            await seed_documents(
+                pipeline,
+                synthetic,
+                s.chunking,
+                concurrency=concurrency,
+                on_progress=lambda n: typer.echo(json.dumps({"seeded": n}), err=True),
+            )
+            ingested = time.perf_counter() - started
+            if defer_index:
+                await store.build_index(space.space_id)
+            typer.echo(
+                json.dumps(
+                    {
+                        "documents": len(real) + len(synthetic),
+                        "chunks": await store.count_chunks(),
+                        "ingest_s": round(ingested, 1),
+                        "index_s": round(time.perf_counter() - started - ingested, 1),
+                    }
+                )
+            )
+        finally:
+            await _close_router(router)
+            await store.close()
+
+    _async.run(run())
+
+
+@bench_app.command("load")
+def bench_load(
+    url: str = "http://127.0.0.1:8000",
+    dataset: Annotated[Path, typer.Option(exists=True)] = Path("evals/datasets/golden_v2.yaml"),
+    split: str = "all",
+    rates: Annotated[str, typer.Option(help="Requests per second, one step each: 1,2,4")] = "1,2,4",
+    requests: Annotated[int | None, typer.Option(min=1, help="Requests per step.")] = None,
+    duration: Annotated[
+        float | None, typer.Option(min=1.0, help="Seconds per step (requests = rate x seconds).")
+    ] = None,
+    stream: Annotated[bool, typer.Option(help="Use /v1/query/stream.")] = False,
+    api_key: Annotated[str | None, typer.Option(envvar="HRAG_BENCH_KEY")] = None,
+    max_cost: Annotated[
+        float | None, typer.Option(min=0.0, help="Stop before responses cost more (USD).")
+    ] = None,
+    cost_estimate: Annotated[float, typer.Option(min=0.0)] = 0.003,
+    seed: int = 7,
+    timeout: Annotated[float, typer.Option(min=1.0)] = 120.0,
+    stop_p95_ms: Annotated[float, typer.Option(min=1.0)] = 30_000.0,
+    label: str = "",
+    out: Path = Path("evals/load"),
+) -> None:
+    """Step the request rate up against a running API; report latency per step."""
+    import httpx
+
+    from hybrid_rag.bench.load import render_markdown, run_load
+    from hybrid_rag.evals.dataset import load_dataset
+    from hybrid_rag.evals.runner import git_sha
+
+    if (requests is None) == (duration is None):
+        raise typer.BadParameter("give exactly one of --requests and --duration")
+    steps = [float(r) for r in rates.split(",") if r.strip()]
+    questions = [e.question for e in load_dataset(dataset).examples(split)]
+
+    async def run() -> object:
+        # Drop idle connections before the server does (uvicorn: 5 s). Otherwise a request can
+        # go out on a connection the server is closing, and fail as a ReadError that has
+        # nothing to do with the server's capacity.
+        limits = httpx.Limits(
+            max_connections=None, max_keepalive_connections=200, keepalive_expiry=2.0
+        )
+        async with httpx.AsyncClient(base_url=url, timeout=timeout, limits=limits) as client:
+            return await run_load(
+                client,
+                questions,
+                steps,
+                requests_per_step=requests,
+                duration_s=duration,
+                endpoint="stream" if stream else "query",
+                api_key=api_key,
+                seed=seed,
+                max_cost_usd=max_cost,
+                cost_estimate_usd=cost_estimate,
+                stop_p95_ms=stop_p95_ms,
+                label=label,
+                git_sha=git_sha(),
+            )
+
+    # No psycopg here, so the default loop (Proactor on Windows) is fine and has no 512-socket
+    # select() limit.
+    report = asyncio.run(run())
+    from hybrid_rag.bench.load import LoadReport
+
+    assert isinstance(report, LoadReport)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{report.run_id}.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    markdown = render_markdown(report)
+    (out / f"{report.run_id}.md").write_text(markdown, encoding="utf-8")
+    typer.echo(markdown)
+    typer.echo(f"wrote {out / report.run_id}.json and .md", err=True)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -10,9 +10,9 @@ reference](api.md).
 
 | Service | Runs | Notes |
 |---|---|---|
-| `db` | ParadeDB (Postgres with pgvector and pg_search) | Pinned by digest, see below. Health-checked with `pg_isready`. |
+| `db` | ParadeDB (Postgres with pgvector and pg_search) | Pinned by digest, see below. Health-checked with `pg_isready`. `shm_size: 2gb`: parallel index builds need about 1 GB of shared memory, and Docker's 64 MB default fails them. |
 | `migrate` | `hybrid-rag db migrate`, then exits | `api` and `worker` start only after it succeeds. |
-| `api` | `uvicorn hybrid_rag.api.app:create_app --factory` | API keys required. Scale it horizontally; replicas share nothing but the database. |
+| `api` | `uvicorn hybrid_rag.api.app:create_app --factory` | API keys required. Scale it horizontally; replicas share nothing but the database. One process takes about 96 requests/s with tuned settings ([performance](performance.md)). Past 400 concurrent connections it answers 503 at once (`--limit-concurrency`) instead of queueing. |
 | `worker` | `hybrid-rag worker` | Drains the ingest queue. `docker compose up -d --scale worker=3` adds more. |
 | `ollama` | Ollama, with `--profile local-llm` | Optional, for fully local models. |
 
@@ -45,6 +45,8 @@ that matter most:
 | Setting | Default | Notes |
 |---|---|---|
 | `HRAG_STORE__BACKEND` | `memory` | `postgres` for production. |
+| `HRAG_DATABASE__POOL_MAX_SIZE` | 10 | Connections per process; at least peak requests/s × 0.1. A pool of 10 capped one process at about 70 rps in the [load test](performance.md). |
+| `HRAG_DATABASE__PARALLEL_WORKERS_PER_QUERY` | 0 | `max_parallel_workers_per_gather` for this service's connections. 0 keeps each search in one process, which under load used about a third of the database CPU. Empty keeps the server's setting. |
 | `HRAG_EMBEDDING__KIND` / `MODEL` / `DIMENSIONS` | `openai_compatible` / `nomic-embed-text` / `768` | The current model. Changing it is a switch ([Switching embedding models](#switching-embedding-models)); `db migrate` refuses a model the database has no space for. |
 | `HRAG_EMBEDDING_NEXT__*` | unset | The second model during a switch, with the same fields. Every replica and worker needs it while its space exists. |
 | `HRAG_EMBEDDING__QUERY_PREFIX` / `DOCUMENT_PREFIX` | empty | For asymmetric models (nomic: `search_query: ` / `search_document: `). Part of the space: changing them is a switch too. |
@@ -61,7 +63,8 @@ that matter most:
 | `HRAG_GENERATION__CITATION_REPAIR_ATTEMPTS` | `1` | Re-cite calls before uncited sentences are dropped; `0` disables. |
 | `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
-| `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. |
+| `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. 8 protects a local GPU server and caps a process at about 10 requests/s; for hosted models use peak rps × p95 generation time, e.g. 128. |
+| `HRAG_FAKE_LATENCY__EMBED_MS` / `RERANK_MS` / `GENERATE_MS` | unset | Load tests only: (median, p95) delays for the fake providers, e.g. `[392,449]`. Refused with real providers. |
 | `HRAG_INGEST__API_WORKER` | `true` | Run an ingest worker inside the API process; docker-compose uses a separate `worker` service instead. |
 | `HRAG_INGEST__MAX_ATTEMPTS` / `LEASE_S` | 5 / 120 | Attempts before a job is dead-lettered; a worker's lease, renewed every third of it. |
 | `HRAG_INGEST__RETRY_BASE_S` / `RETRY_MAX_S` | 2 / 300 | Exponential backoff between attempts, with jitter. |
@@ -232,6 +235,9 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 - Each key has scopes (`query`, `ingest`, `admin`) and a token-bucket rate limit. Generation
   is capped per process (`HRAG_GENERATION__MAX_CONCURRENCY`), so a burst cannot exhaust a
   local GPU server.
+- Overload is shed, not queued: past `--limit-concurrency` connections, uvicorn answers 503
+  at once. `hybrid-rag serve` defaults to 200 on Windows, where too many sockets would crash
+  the event loop; docker-compose sets 400.
 - Inputs are bounded where the schema can: questions up to 4,000 characters, 256 documents
   per ingest request, titles up to 512 characters.
 

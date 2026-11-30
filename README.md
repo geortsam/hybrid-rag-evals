@@ -35,6 +35,12 @@ hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-so
 Per-category numbers and what they show, including how an 8B model repeated a planted claim
 *with a valid citation*, are in [Evaluation](docs/evaluation.md#benchmark-results).
 
+**Latency:** p50 2.0–2.1 s with these real models. Load tests on Postgres with 100k chunks:
+one API process serves 96 requests/s at p95 2.2 s once tuned for hosted models, and sheds
+overload with fast 503s instead of falling over. The load tests found and fixed a BM25 query
+that read the whole table, and a Docker setting that broke large index builds
+([Performance](docs/performance.md)).
+
 ## What it does
 
 **Answers you can check**
@@ -56,6 +62,8 @@ Per-category numbers and what they show, including how an 8B model repeated a pl
 - **Golden sets labelled with verbatim evidence quotes**, so labels survive re-chunking, with
   a dev/test split. The judge is scored against labelled claims before its numbers are used.
 - **Record and replay** of every model call; CI runs the offline quality gates on every change.
+- **Load tests** with an open-loop generator that measures from each request's scheduled send
+  time, stand-in models with measured latency, and a spending cap for real-model runs.
 
 **Production plumbing**
 - **Background ingestion** on a Postgres job queue (`FOR UPDATE SKIP LOCKED`): leases,
@@ -68,8 +76,8 @@ Per-category numbers and what they show, including how an 8B model repeated a pl
 - **Pluggable models**: any OpenAI-compatible endpoint (Ollama, vLLM, TGI, LiteLLM, OpenAI),
   the Anthropic API, local or HTTP cross-encoders, and deterministic offline fakes.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 469 tests (426 offline in about 12 s,
-plus 43 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 484 tests (438 offline in about 12 s,
+plus 46 against a real Postgres).
 
 ## Quickstart
 
@@ -78,7 +86,7 @@ plus 43 against a real Postgres).
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 426 tests, offline, ~12 s
+pytest                                              # 438 tests, offline, ~12 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -200,6 +208,7 @@ How a query flows, the repository layout and the design decisions behind it are 
 | [API](docs/api.md) | Endpoints, responses and errors, streaming, how answers are verified and when the system abstains, authentication. |
 | [Operations](docs/operations.md) | Deployment, configuration, ingestion jobs, switching embedding models, logs and alerts, the security model. |
 | [Evaluation](docs/evaluation.md) | The harness, golden sets, metrics, the judge and how far to trust it, cassettes, full benchmark results and findings. |
+| [Performance](docs/performance.md) | Load-test results, what limited throughput and how each limit was removed, real-model latency, sizing a deployment. |
 | [Design](docs/design.md) | How a query flows, repository layout, design decisions, testing. |
 
 ## Limitations
@@ -227,7 +236,9 @@ How a query flows, the repository layout and the design decisions behind it are 
   are small (3–14 questions), so per-category numbers are indicative.
 - The judge scored 60 of 60 labelled claims. That is a ceiling, not proof: the next step is
   labelling sentences from real answers, where the judge's disagreements live.
-- Live latency was last measured on golden v1; the v2 benchmark is published from replay.
+- Load tests ran on one Windows desktop, with the load generator on the same machine; real-model
+  load stopped at 4 requests/s to stay within budget. Per-process figures on Linux will
+  differ.
 - Lexical groundedness misses most unsupported claims (13 of 32 caught) and is kept only as a
   deterministic regression signal.
 
@@ -235,14 +246,16 @@ How a query flows, the repository layout and the design decisions behind it are 
 
 In order of priority:
 
-1. **Measure latency under load.** Live latency was last measured on golden v1, one desktop,
-   4 questions in flight. Next: p50/p95 under concurrency on Postgres, with real models.
-2. **Tenant isolation.** Tie a tenant, or document ACLs, to each API key and filter in the
+1. **Tenant isolation.** Tie a tenant, or document ACLs, to each API key and filter in the
    store query, the way trust tiers already do.
-3. **A shared rate limiter** (Postgres or Redis) behind the existing `RateLimiter` protocol,
+2. **A shared rate limiter** (Postgres or Redis) behind the existing `RateLimiter` protocol,
    so limits hold across replicas.
-4. **Independent labels.** A second annotator for the golden sets, and judge-check claims
+3. **Independent labels.** A second annotator for the golden sets, and judge-check claims
    taken from real answers, where the judge's disagreements live.
+4. **Cut the network time in front of generation.** Query embedding and reranking take about
+   0.85 s over the network before the model starts, which is why streaming barely shortens
+   time to first sentence. A self-hosted embedder and cross-encoder would cut it, and the
+   reranker is also 90% of the cost.
 5. **Smaller items:** request body limits in the app, key expiry, resumable streams (event
    ids), `halfvec` for models above 2,000 dimensions, job priorities.
 

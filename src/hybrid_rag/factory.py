@@ -75,6 +75,7 @@ async def build_store(settings: Settings) -> ChunkStore:
         settings.database.url,
         min_size=settings.database.pool_min_size,
         max_size=settings.database.pool_max_size,
+        parallel_workers=settings.database.parallel_workers_per_query,
     )
 
 
@@ -95,3 +96,30 @@ def build_space_router(settings: Settings, store: ChunkStore) -> SpaceRouter:
         space_embedders(settings, build_embedder(settings.embedding), nxt),
         refresh_s=settings.spaces.refresh_s,
     )
+
+
+def build_providers(settings: Settings) -> tuple[EmbeddingProvider, Reranker | None, LLMProvider]:
+    """The configured embedder, reranker and LLM, with simulated latency if configured."""
+    embedder = build_embedder(settings.embedding)
+    reranker = build_reranker(settings.reranker)
+    llm = build_llm(settings.llm)
+    sim = settings.fake_latency
+    if not sim.enabled:
+        return embedder, reranker, llm
+    real = [
+        name
+        for name, kind, pair in (
+            ("embedding", settings.embedding.kind, sim.embed_ms),
+            ("reranker", settings.reranker.kind, sim.rerank_ms),
+            ("llm", settings.llm.kind, sim.generate_ms),
+        )
+        if pair is not None and kind != "fake"
+    ]
+    if real:
+        raise ValueError(
+            f"HRAG_FAKE_LATENCY__* only applies to fake providers, but {', '.join(real)} "
+            "use real ones"
+        )
+    from hybrid_rag.providers.delay import with_simulated_latency
+
+    return with_simulated_latency(sim, embedder, reranker, llm)
