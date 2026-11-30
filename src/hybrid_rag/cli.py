@@ -509,13 +509,23 @@ def search(
 def serve(
     host: Annotated[str, typer.Option()] = "127.0.0.1",
     port: Annotated[int, typer.Option(min=1, max=65535)] = 8000,
+    ingest: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--ingest",
+            exists=True,
+            help="Ingest these files or directories before serving (repeatable). For demos on "
+            "the in-memory store, which starts empty.",
+        ),
+    ] = None,
 ) -> None:
     """Run the API with uvicorn on a psycopg-compatible event loop (works on Windows)."""
     import uvicorn
 
     from hybrid_rag.api.app import create_app
 
-    config = uvicorn.Config(create_app(), host=host, port=port, log_level="warning")
+    app_ = create_app(preload=ingest or ())
+    config = uvicorn.Config(app_, host=host, port=port, log_level="warning")
     _async.run(uvicorn.Server(config).serve())
 
 

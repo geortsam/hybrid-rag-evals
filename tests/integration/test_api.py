@@ -244,3 +244,33 @@ async def test_trust_filter_without_opt_in_is_rejected(client: httpx.AsyncClient
     )
     assert r.status_code == 422
     assert "include_community" in r.text
+
+
+# ------------------------------------------------------------------ quickstart ---
+
+QUICKSTART_ANSWER = (
+    "ORB-4012 means the API token has expired; create a new token in Settings > API tokens "
+    "[errors:c0000]. ORB-5000 is an unexpected internal error [errors:c0003]."
+)
+
+
+def test_the_quickstart_demo_serves_the_documented_answer() -> None:
+    """README Quickstart 1: `hybrid-rag serve --ingest evals/corpus/orbitra` on the fakes."""
+    from fastapi.testclient import TestClient
+
+    from tests.conftest import REPO_ROOT
+
+    quickstart = Settings.model_validate(
+        {
+            "embedding": {"kind": "fake", "dimensions": 256},
+            "reranker": {"kind": "fake"},
+            "llm": {"kind": "fake"},
+            "chunking": {"tokenizer": "regex"},
+        }
+    )
+    app = create_app(quickstart, preload=[REPO_ROOT / "evals" / "corpus" / "orbitra"])
+    with TestClient(app) as http:
+        assert http.get("/readyz").json()["chunks"] > 0
+        r = http.post("/v1/query", json={"question": "What does error ORB-4012 mean?"})
+    assert r.status_code == 200, r.text
+    assert r.json()["answer"]["text"] == QUICKSTART_ANSWER

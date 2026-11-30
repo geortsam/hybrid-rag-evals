@@ -5,8 +5,9 @@ hybrid-rag serve                                     (any OS; selector loop on W
 """
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -16,11 +17,21 @@ from hybrid_rag.api.errors import register_error_handlers
 from hybrid_rag.api.middleware import RequestContextMiddleware
 from hybrid_rag.api.routes import documents, health, jobs, query
 from hybrid_rag.config import Settings
+from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.observability.logging import configure_logging, get_logger
 
 
-def create_app(settings: Settings | None = None, container: Container | None = None) -> FastAPI:
-    """Build the app. Pass ``container`` to inject pre-built components (tests, evals)."""
+def create_app(
+    settings: Settings | None = None,
+    container: Container | None = None,
+    *,
+    preload: Sequence[Path] = (),
+) -> FastAPI:
+    """Build the app. Pass ``container`` to inject pre-built components (tests, evals).
+
+    ``preload``: files or directories to ingest at startup, before serving. Meant for demos
+    on the in-memory store, which starts empty in every process.
+    """
     settings = settings or (container.settings if container else Settings())
     configure_logging(settings.log_level, json=settings.log_json)
     log = get_logger("hybrid_rag.app")
@@ -31,6 +42,13 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         if owned:
             app.state.container = await Container.build(settings)
         c: Container = app.state.container
+        if preload:
+            outcomes = await c.ingestion.ingest(load_paths(preload))
+            log.info(
+                "app.preloaded",
+                documents=len(outcomes),
+                chunks=sum(o.chunk_count for o in outcomes),
+            )
         stop = asyncio.Event()
         worker_task = (
             asyncio.create_task(c.worker().run(stop)) if settings.ingest.api_worker else None

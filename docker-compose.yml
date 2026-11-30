@@ -1,6 +1,6 @@
 # Usage
 #   docker compose up -d db                      # Postgres (pgvector + pg_search BM25) only
-#   docker compose up -d                         # db + migrations + API
+#   docker compose up -d                         # db + migrations + API + ingest worker
 #   docker compose --profile local-llm up -d     # ... + Ollama for fully local inference
 #
 # Tests never need this file: unit/integration tests use the in-memory backend.
