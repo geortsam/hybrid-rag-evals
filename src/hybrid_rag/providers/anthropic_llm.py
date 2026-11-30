@@ -4,13 +4,13 @@ The system prompt goes in the top-level ``system`` field. Sampling parameters ar
 sent: current Anthropic models and SDKs no longer accept ``temperature``.
 """
 
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 
 from hybrid_rag.config import LLMSettings
 from hybrid_rag.domain.models import TokenUsage
 from hybrid_rag.providers.base import ProviderError
-from hybrid_rag.providers.llm import ChatMessage, Completion
+from hybrid_rag.providers.llm import ChatMessage, Completion, StreamItem
 
 _STOP_REASONS = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length"}
 
@@ -42,7 +42,7 @@ class AnthropicLLM:
         if self._owns_client:
             await self._client.close()
 
-    async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
+    def _kwargs(self, messages: Sequence[ChatMessage]) -> dict[str, Any]:
         system = "\n\n".join(m.content for m in messages if m.role == "system")
         turns = [{"role": m.role, "content": m.content} for m in messages if m.role != "system"]
         kwargs: dict[str, Any] = {
@@ -52,10 +52,26 @@ class AnthropicLLM:
         }
         if system:
             kwargs["system"] = system
+        return kwargs
+
+    async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
         try:
-            resp = await self._client.messages.create(**kwargs)
+            resp = await self._client.messages.create(**self._kwargs(messages))
         except self._anthropic.AnthropicError as exc:
             raise ProviderError("anthropic", f"messages.create failed: {exc}") from exc
+        return self._completion(resp)
+
+    async def stream(self, messages: Sequence[ChatMessage]) -> AsyncGenerator[StreamItem, None]:
+        try:
+            async with self._client.messages.stream(**self._kwargs(messages)) as events:
+                async for text in events.text_stream:
+                    yield text
+                final = await events.get_final_message()
+        except self._anthropic.AnthropicError as exc:
+            raise ProviderError("anthropic", f"messages.stream failed: {exc}") from exc
+        yield self._completion(final)
+
+    def _completion(self, resp: Any) -> Completion:
         text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         return Completion(
             text=text,

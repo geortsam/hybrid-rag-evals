@@ -8,6 +8,8 @@ A retrieval-augmented generation service that **only answers what its documents 
   Reciprocal Rank Fusion and reranked by a cross-encoder.
 - **Strict inline citations** in the form `[doc_id:chunk_id]`. Each one is checked against the
   passages the model was actually shown; unsupported sentences and invented ids are removed.
+- **Streaming answers** over server-sent events. Each sentence is sent as soon as it passes
+  the citation check, so nothing a client shows ever has to be taken back.
 - **Background ingestion**: a Postgres job queue (`FOR UPDATE SKIP LOCKED`) with leases,
   retries with backoff, a dead-letter list and any number of workers. `?wait=true` keeps
   synchronous ingestion for small batches.
@@ -31,7 +33,7 @@ A retrieval-augmented generation service that **only answers what its documents 
 - **Structured JSON telemetry** for every request: latency per stage, tokens per model,
   estimated cost, abstention reason, and what the citation check found.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 334 tests (303 offline in about 10 s,
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 437 tests (406 offline in about 11 s,
 plus 31 against a real Postgres).
 
 ---
@@ -60,7 +62,7 @@ flowchart LR
     subgraph API["FastAPI (api/)"]
         MW["RequestContext middleware<br/>request id · access log"]
         R1["POST /v1/ingest<br/>(202 + job)"]
-        R2["POST /v1/query"]
+        R2["POST /v1/query<br/>(+ /stream: SSE)"]
         R3["POST /v1/retrieve"]
     end
 
@@ -160,8 +162,8 @@ src/hybrid_rag/
 ├── ingestion/               normalisation, tokenizers, structure-aware chunking, idempotent pipeline
 ├── storage/                 ChunkStore protocol · in-memory BM25/cosine · Postgres · migration runner
 ├── retrieval/               RRF (pure function) · HybridRetriever with fail-open/fail-closed policy
-├── generation/              prompt assembly · abstention gate · citation verifier · answerer · fake LLMs
-├── providers/               embedding / rerank / chat protocols + OpenAI-compat, Anthropic, cross-encoder
+├── generation/              prompt assembly · abstention gate · citation verifier · sentence releaser · answerer · fake LLMs
+├── providers/               embedding / rerank / chat (and streaming) protocols + OpenAI-compat, Anthropic, cross-encoder
 ├── observability/           structlog JSON logging · per-stage timing · provider-reported or table cost
 ├── api/                     app factory · DI container · middleware · auth · error mapping · routes
 ├── auth/                    API keys (hashed) · key stores · per-key token-bucket limiter
@@ -187,7 +189,7 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 303 tests, offline, ~10 s
+pytest                                              # 406 tests, offline, ~11 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -240,6 +242,7 @@ and `HRAG_LLM__API_KEY`, and the same for `HRAG_EMBEDDING__*`. For Anthropic, se
 | `POST /v1/ingest` | Queue up to 256 documents: **202** with a job. `?wait=true` ingests within the request (200). Idempotent: unchanged documents are skipped without re-embedding. |
 | `GET /v1/jobs/{job_id}`, `GET /v1/jobs?status=` | An ingest job's status and per-document outcomes; recent jobs, `status=failed` being the dead-letter list. |
 | `POST /v1/query` | Grounded answer with citations, or an explicit abstention. |
+| `POST /v1/query/stream` | The same answer as server-sent events, one verified sentence at a time. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
 | `GET` / `DELETE /v1/documents/{doc_id}` | Inspect or remove a document and all of its chunks. |
 | `GET /healthz`, `GET /readyz` | Liveness, and readiness (the store answers). No key needed. |
@@ -280,6 +283,61 @@ The full response also carries:
 Errors use one JSON shape `{request_id, error, detail}`. A model outage returns 503
 `upstream_model_unavailable`. Internal details such as upstream URLs and SQL errors are logged
 and never returned.
+
+### Streaming answers
+
+`POST /v1/query/stream` takes the same body as `/v1/query` and answers with server-sent
+events. A sentence is sent only after it has passed the citation check, so a client can show
+it straight away and never has to take it back:
+
+```bash
+curl -N localhost:8000/v1/query/stream -H "Authorization: Bearer $HRAG_KEY" \
+  -H 'content-type: application/json' -d '{"question": "What does error ORB-4012 mean?"}'
+```
+
+The same question as above, with the offline fakes (passages and the `done` body shortened):
+
+```text
+event: retrieval
+data: {"request_id": "d0add336…", "sources": [ …8 passages… ], "retrieval_confidence": 0.75, "degraded": [], "generating": true}
+
+event: sentence
+data: {"index": 0, "text": "ORB-4012 means the API token has expired; create a new token in Settings > API tokens [errors:c0000].", "citations": [{"doc_id": "errors", "chunk_id": "c0000", "key": "errors:c0000"}], "separator": ""}
+
+event: sentence
+data: {"index": 1, "text": "ORB-5000 is an unexpected internal error [errors:c0003].", "citations": [{"doc_id": "errors", "chunk_id": "c0003", "key": "errors:c0003"}], "separator": " "}
+
+event: done
+data: { …the same body as POST /v1/query… }
+```
+
+| Event | When | Data |
+|---|---|---|
+| `retrieval` | First, before the model is called | The passages the answer will be grounded in. `cited` is false until `done`. `generating: false` means the gate abstained and `done` follows at once. |
+| `sentence` | Each time a sentence is final and cited | `index`, `text`, `citations`, and `separator` ("", " " or a newline): appending `separator + text` rebuilds `answer.text`. |
+| `revised` | At most once, after the stream | A citation repair improved the answer. Its `answer` replaces everything streamed so far. |
+| `done` | Last | Exactly the `POST /v1/query` response for the same model output. |
+| `error` | Instead of `done` | `{request_id, error, detail}`, the usual error shape, if something fails after the stream started. |
+
+- **What "final" means.** A sentence can still change after its full stop: a citation may
+  follow it (`... days. [billing:c0000]`), or sit alone on the next line. So a sentence is
+  released once the next one has started, and the last one comes with the end of the answer.
+  Under `uncited_sentence_policy=reject`, one bad sentence voids the whole answer, so nothing
+  is sent before the end.
+- **The stream is the answer.** Released sentences are, by construction, the first sentences
+  the full verification keeps. Tests check this on 22 hand-written edge cases and 600 random
+  texts, each cut at random points (mid-word, mid-citation).
+- **Errors before the first byte are real HTTP errors.** Retrieval runs before the response
+  starts, so a store outage is still a 503 and a bad request still a 422. Auth and rate limits
+  apply as on `/v1/query`, with the same `X-RateLimit-*` headers.
+- **A client that goes away stops the model.** When the connection drops, the server closes
+  the model stream at once instead of leaving it to garbage collection. Closing the upstream
+  HTTP response is how OpenAI-compatible servers and the Anthropic API learn to stop
+  generating, and billing.
+- Providers without streaming still work: the whole answer arrives as one piece, then is
+  verified and sent sentence by sentence. Responses carry `Cache-Control: no-cache` and
+  `X-Accel-Buffering: no`, so nginx-style proxies pass events through instead of buffering
+  them.
 
 ### Ingestion jobs
 
@@ -330,7 +388,7 @@ key in `Authorization: Bearer <key>` or `X-API-Key`. Health checks stay open for
 
 | Scope | Routes |
 |---|---|
-| `query` | `POST /v1/query`, `POST /v1/retrieve`, `GET /v1/documents/{id}` |
+| `query` | `POST /v1/query`, `POST /v1/query/stream`, `POST /v1/retrieve`, `GET /v1/documents/{id}` |
 | `ingest` | `POST /v1/ingest`, `GET /v1/jobs`, `DELETE /v1/documents/{id}` |
 | `admin` | everything |
 
@@ -733,6 +791,7 @@ that matter most:
 | `HRAG_EMBEDDING__QUERY_PREFIX` / `DOCUMENT_PREFIX` | empty | For asymmetric models (nomic: `search_query: ` / `search_document: `). |
 | `HRAG_RERANKER__KIND` | `cross_encoder_local` | `http` (TEI, or Cohere-style for vLLM / Jina), `none`, `fake`. |
 | `HRAG_LLM__KIND` | `openai_compatible` | `anthropic`, `fake`. |
+| `HRAG_LLM__STREAM_USAGE` | `true` | Ask for token usage at the end of a stream (`stream_options.include_usage`). Turn off for servers that reject the option; streamed calls then report no tokens. |
 | `HRAG_RETRIEVAL__DENSE_K` / `LEXICAL_K` / `RRF_K` | 50 / 50 / 60 | RRF constant 60, as in the original paper. |
 | `HRAG_RETRIEVAL__RERANK_CANDIDATES` / `RERANK_TOP_N` | 30 / 8 | How many fused candidates the cross-encoder scores, and how many are returned. |
 | `HRAG_ABSTENTION__MIN_RERANK_SCORE` | 0.35 | Calibrate per model with `eval calibrate`. Can be overridden per request. |
@@ -782,6 +841,10 @@ Logs are one JSON object per line on stdout, and every event during a request ca
  "level": "info", "timestamp": "2026-11-29T13:33:48.512Z"}
 ```
 
+Streamed queries log the same `query.completed` event with `streamed: true` and
+`stream: {first_token_ms, first_sentence_ms, early_sentences}`; plain ones log
+`streamed: false`. A client that disconnects mid-answer logs `query.stream_disconnected`.
+
 Other events include `http.request` (method, path, status, duration, and the calling
 key's name and prefix), `auth.rejected` (401, 403 and 429), `job.enqueued`, `job.started`,
 `job.succeeded`, `job.retry_scheduled`, `job.failed` and `job.lease_lost`, `ingest.completed`,
@@ -794,7 +857,7 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 ## Testing
 
 ```bash
-pytest                    # unit + integration: offline, in-memory store, fake providers (~5 s)
+pytest                    # unit + integration: offline, in-memory store, fake providers (~11 s)
 pytest -m pg              # Postgres: starts ParadeDB via testcontainers (or set HRAG_TEST_DATABASE_URL)
 mypy src tests && ruff check src tests && ruff format --check src tests
 ```
@@ -811,6 +874,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
 | Jobs | One **contract suite** for both queues: FIFO, exclusive concurrent claims, owner-only completion, backoff before retry, dead-letter and manual retry, takeover after an expired lease, failure when the last lease expires, stats. Worker: outcomes, retry after a provider outage, no retry for bad input, attempts running out, the heartbeat keeping a lease through slow work, the run loop. API: 202 → poll → succeeded, `wait=true`, queue depth in `/readyz`, scopes and `submitted_by`, and the in-process worker under the real lifespan. Postgres: ten workers on six jobs, the lease check constraint, `worker --once` and `jobs` commands. |
+| Streaming | Releaser: for 22 hand-written edge cases and 600 random texts, any chunking streams exactly the sentences full verification keeps, rebuilds the same text, and never releases an uncited sentence; citations after the full stop and citation-only lines are waited for; `reject` releases nothing early. Answerer: the streamed answer, verification, context and trace stages equal `answer()` for the same output; event order; repairs as `revised`; gate and model abstentions; a mid-stream failure; closing early closes the model stream and frees the generation slot; providers without streaming. Adapters: OpenAI-compatible deltas, usage on the final chunk, `stream_usage=false`, errors, closing the HTTP stream early; Anthropic text stream and final message. Cassette: streamed and plain calls share a recording. API: SSE format and headers, `done` equal to `POST /v1/query`, `error` events without internal details, pre-stream failures as plain HTTP errors, validation, scopes and rate limits, logs, and client disconnects under both ASGI 2.3 and 2.4 closing the model stream. |
 | Auth | Key format, hashing and constant-time match; scopes per route, with `admin` implying all; 401 for missing, malformed, unknown, tampered and revoked keys; 403 for a missing scope; 429 with `Retry-After` and per-key buckets that refill; `X-API-Key` alternative; logs name the key but never contain it; last use recorded at most once a minute; Postgres key table, check constraints, and the `keys` CLI. |
 | Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
@@ -850,6 +914,11 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
 - **Evals reuse the API's wiring.** The runner builds the same `Container`, so what is measured
   is what is served. Retrieval is scored at depth `max(k)`, while the prompt stays capped by
   `max_context_chunks`.
+- **Stream verified sentences, not tokens.** Raw tokens would show text the citation check
+  may then remove, and taking text back is worse than waiting a sentence. Releasing a
+  sentence only once the next has begun costs about one sentence of latency and keeps the
+  streamed answer identical to the plain one. Repairs, which need the full answer, run
+  after the stream and arrive as a single revision.
 - **Fast hashes for API keys.** Keys carry 256 random bits, so there is nothing to
   brute-force and a slow password hash would only add latency to every request. Only a
   SHA-256 is stored, and the 8-character prefix makes lookup a single indexed read.
@@ -867,8 +936,10 @@ fixtures, and a unit test fails if the two differ. To upgrade, change both and r
   rate; a shared limiter (Redis, Postgres) fits behind the `RateLimiter` protocol. Keys do
   not expire on their own (revoke and recreate to rotate them), and there is no per-tenant
   data isolation: every key with `query` sees every official document.
-- No streaming responses. Citation verification needs the complete answer; streaming would
-  mean verifying incrementally, per sentence.
+- Streams cannot be resumed: there are no event ids or `Last-Event-ID`, so a dropped
+  connection means asking again. A citation repair replaces the streamed answer in one
+  `revised` event rather than sentence by sentence. The eval harness measures the plain
+  path; the streamed answer is the same by construction and by test.
 - One active embedding space per database. Zero-downtime model migration (dual-write, then a
   switch) is not built yet.
 - Ingest jobs carry their documents in the queue row, so very large batches load the

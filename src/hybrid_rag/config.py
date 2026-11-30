@@ -54,6 +54,11 @@ class LLMSettings(_Section):
         description="Ollama/vLLM use max_tokens; OpenAI reasoning models require "
         "max_completion_tokens.",
     )
+    stream_usage: bool = Field(
+        default=True,
+        description="When streaming, ask for token usage on the final chunk "
+        "(stream_options.include_usage). Turn off for servers that reject the option.",
+    )
     timeout_s: float = 60.0
     max_retries: Annotated[int, Field(ge=0, le=10)] = 3
 

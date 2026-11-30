@@ -30,6 +30,22 @@ def _response(
     return JSONResponse(body.model_dump(), status_code=status, headers=headers)
 
 
+def describe_failure(exc: Exception) -> tuple[str, str | None]:
+    """Error code and client-safe detail for a failure after a stream has started (the
+    handlers below do the same for ordinary responses, with a status code)."""
+    if isinstance(exc, ProviderError):
+        log.warning("upstream.provider_error", provider=exc.provider, error=str(exc))
+        return "upstream_model_unavailable", f"provider={exc.provider}"
+    if isinstance(exc, RetrievalError):
+        log.warning("retrieval.failed", error=str(exc))
+        return "retrieval_unavailable", None
+    if isinstance(exc, StoreError):
+        log.error("store.error", error=str(exc))
+        return "store_unavailable", None
+    log.error("unhandled_error", error_type=type(exc).__name__, exc_info=exc)
+    return "internal_error", None
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AuthError)
     async def auth_error(request: Request, exc: AuthError) -> JSONResponse:

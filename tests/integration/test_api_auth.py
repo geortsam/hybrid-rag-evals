@@ -198,3 +198,20 @@ async def test_logs_name_the_key_but_never_contain_it(
     assert keys.reader not in repr(events)
     record = await store.get_by_prefix(prefix)
     assert record is not None and record.last_used_at is not None
+
+
+async def test_streaming_queries_need_the_query_scope_and_count_against_the_limit(
+    setup: tuple[httpx.AsyncClient, Keys, InMemoryKeyStore, Clock],
+) -> None:
+    client, keys, _, _ = setup
+    missing = await client.post("/v1/query/stream", json=QUESTION)
+    assert missing.status_code == 401 and missing.headers["www-authenticate"].startswith("Bearer")
+    denied = await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.writer))
+    assert denied.status_code == 403
+    ok = await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.reader))
+    assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/event-stream")
+    assert "x-ratelimit-remaining" in ok.headers
+    for _ in range(2):
+        await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.slow))
+    limited = await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.slow))
+    assert limited.status_code == 429 and "retry-after" in limited.headers

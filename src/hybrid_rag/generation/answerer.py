@@ -6,14 +6,20 @@ retrieve ─► pre-generation gate ─(abstain: no LLM call)
           budgeted context ─► LLM ─► citation verification ─► GroundedAnswer
                                 ▲              │ uncited sentences would be dropped
                                 └── repair ◄───┘ (bounded; same verification)
+
+:meth:`GroundedAnswerer.answer_stream` runs the same pipeline but streams the model's
+output, releasing each sentence as soon as it passes the citation check.
 """
 
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from dataclasses import dataclass
 
 from hybrid_rag.config import AbstentionSettings, GenerationSettings
 from hybrid_rag.domain.models import (
     TRUST_KEY,
+    AbstentionReason,
     CitationVerification,
     GroundedAnswer,
     Metadata,
@@ -24,7 +30,13 @@ from hybrid_rag.domain.models import (
     Stage,
 )
 from hybrid_rag.generation.abstention import pre_generation_gate
-from hybrid_rag.generation.citations import abstain, uncited_sentences, verify_answer
+from hybrid_rag.generation.citations import (
+    ReleasedSentence,
+    SentenceReleaser,
+    abstain,
+    uncited_sentences,
+    verify_answer,
+)
 from hybrid_rag.generation.prompts import (
     Prompt,
     build_prompt,
@@ -36,7 +48,7 @@ from hybrid_rag.observability.cost import PriceTable
 from hybrid_rag.observability.logging import get_logger
 from hybrid_rag.observability.timing import TraceRecorder
 from hybrid_rag.providers.base import ProviderError
-from hybrid_rag.providers.llm import LLMProvider
+from hybrid_rag.providers.llm import Completion, LLMProvider, stream_completion
 from hybrid_rag.retrieval.hybrid import Retriever
 
 log = get_logger("hybrid_rag.answerer")
@@ -49,6 +61,56 @@ class AnswerOutcome:
     context: tuple[ScoredChunk, ...]  # passages actually shown to the model
     verification: CitationVerification | None  # None when generation was skipped
     trace: QueryTrace
+
+
+# ------------------------------------------------------------------ stream events ---
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievalEvent:
+    """First event: the passages the answer will be grounded in."""
+
+    retrieval: RetrievalResult
+    context: tuple[ScoredChunk, ...]
+    generating: bool  # False: the gate abstained; DoneEvent follows with no sentences
+
+
+@dataclass(frozen=True, slots=True)
+class SentenceEvent:
+    """A sentence that passed the citation check. Never taken back, only revised."""
+
+    released: ReleasedSentence
+
+
+@dataclass(frozen=True, slots=True)
+class RevisedEvent:
+    """A citation repair improved the answer: this replaces every sentence streamed so far."""
+
+    answer: GroundedAnswer
+
+
+@dataclass(frozen=True, slots=True)
+class StreamStats:
+    first_token_ms: float | None  # since the request started
+    first_sentence_ms: float | None
+    sentences: int  # streamed before the end (released early, not the final flush)
+
+
+@dataclass(frozen=True, slots=True)
+class DoneEvent:
+    outcome: AnswerOutcome
+    stats: StreamStats
+
+
+StreamEvent = RetrievalEvent | SentenceEvent | RevisedEvent | DoneEvent
+
+
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    retrieval: RetrievalResult
+    context: tuple[ScoredChunk, ...]
+    prompt: Prompt | None  # None when the gate abstained
+    gate: AbstentionReason | None
 
 
 class GroundedAnswerer:
@@ -79,43 +141,85 @@ class GroundedAnswerer:
         trace: TraceRecorder | None = None,
     ) -> AnswerOutcome:
         trace = trace or TraceRecorder()
-        retrieval = await self._retriever.retrieve(
-            RetrievalQuery(
-                text=question,
-                top_n=top_n,
-                filters=self.answer_filters(filters, include_community),
-            ),
-            trace,
+        prep = await self._prepare(
+            question, top_n, filters, min_rerank_score, include_community, trace
         )
-        threshold = self._abst.min_rerank_score if min_rerank_score is None else min_rerank_score
-        reason = pre_generation_gate(
-            retrieval, min_score=threshold, min_supporting=self._abst.min_supporting_chunks
-        )
-        if reason is not None:
-            return self._outcome(abstain(reason), retrieval, (), None, trace)
-
-        context = select_context(
-            retrieval.candidates,
-            max_tokens=self._gen.max_context_tokens,
-            min_score=self._gen.context_min_score,
-            max_chunks=self._gen.max_context_chunks,
-        )
-        prompt = build_prompt(question, context)
+        if prep.prompt is None:
+            return self._gated(prep, trace)
         async with self._slots:
             with trace.stage(Stage.GENERATE):
-                completion = await self._llm.complete(prompt.messages)
+                completion = await self._llm.complete(prep.prompt.messages)
         trace.add_usage(completion.usage)
-        with trace.stage(Stage.VERIFY_CITATIONS):
-            answer, verification = verify_answer(
-                completion.text,
-                prompt.context_keys,
-                policy=self._gen.uncited_sentence_policy,
-                finish_reason=completion.finish_reason,
-            )
+        answer, verification = self._verify(prep.prompt, completion.text, completion, trace)
         answer, verification = await self._repair(
-            prompt, completion.text, answer, verification, trace
+            prep.prompt, completion.text, answer, verification, trace
         )
-        return self._outcome(answer, retrieval, context, verification, trace)
+        return self._outcome(answer, prep.retrieval, prep.context, verification, trace)
+
+    async def answer_stream(
+        self,
+        question: str,
+        *,
+        top_n: int | None = None,
+        filters: Metadata | None = None,
+        min_rerank_score: float | None = None,
+        include_community: bool | None = None,
+        trace: TraceRecorder | None = None,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """Like :meth:`answer`, as events: retrieval, sentences as they verify, done.
+
+        The answer in the final event is what :meth:`answer` would return for the same
+        model output. A sentence is released only once it is final and cited, so a client
+        can show it at once; if a citation repair then improves the answer, a
+        :class:`RevisedEvent` replaces what was streamed. Close the iterator to stop early:
+        that closes the model stream too.
+        """
+        trace = trace or TraceRecorder()
+        prep = await self._prepare(
+            question, top_n, filters, min_rerank_score, include_community, trace
+        )
+        yield RetrievalEvent(prep.retrieval, prep.context, generating=prep.prompt is not None)
+        if prep.prompt is None:
+            yield DoneEvent(self._gated(prep, trace), StreamStats(None, None, 0))
+            return
+
+        releaser = SentenceReleaser(
+            prep.prompt.context_keys, policy=self._gen.uncited_sentence_policy
+        )
+        completion: Completion | None = None
+        first_token: float | None = None
+        first_sentence: float | None = None
+        async with self._slots:
+            with trace.stage(Stage.GENERATE):
+                async with aclosing(stream_completion(self._llm, prep.prompt.messages)) as items:
+                    async for item in items:
+                        if isinstance(item, Completion):
+                            completion = item
+                            continue
+                        if first_token is None:
+                            first_token = trace.elapsed_ms()
+                        for released in releaser.feed(item):
+                            if first_sentence is None:
+                                first_sentence = trace.elapsed_ms()
+                            yield SentenceEvent(released)
+        if completion is None:
+            raise ProviderError("stream", "model stream ended without a final message")
+        early = len(releaser.released)
+        trace.add_usage(completion.usage)
+        raw = releaser.text
+        answer, verification = self._verify(prep.prompt, raw, completion, trace)
+        for released in releaser.finish(answer):
+            if first_sentence is None:
+                first_sentence = trace.elapsed_ms()
+            yield SentenceEvent(released)
+        diverged = releaser.released != list(answer.sentences)
+        if diverged:  # pragma: no cover - SentenceReleaser guarantees this; recover if not
+            log.error("stream.diverged", streamed=len(releaser.released))
+        final, verification = await self._repair(prep.prompt, raw, answer, verification, trace)
+        if verification.repaired or diverged:
+            yield RevisedEvent(final)
+        outcome = self._outcome(final, prep.retrieval, prep.context, verification, trace)
+        yield DoneEvent(outcome, StreamStats(first_token, first_sentence, early))
 
     def answer_filters(self, filters: Metadata | None, include_community: bool | None) -> Metadata:
         """The store filters an answer uses: community sources are left out unless allowed.
@@ -132,6 +236,53 @@ class GroundedAnswerer:
         if not allowed:
             merged[TRUST_KEY] = "official"
         return merged
+
+    async def _prepare(
+        self,
+        question: str,
+        top_n: int | None,
+        filters: Metadata | None,
+        min_rerank_score: float | None,
+        include_community: bool | None,
+        trace: TraceRecorder,
+    ) -> _Prepared:
+        """Retrieve, apply the abstention gate, and build the prompt."""
+        retrieval = await self._retriever.retrieve(
+            RetrievalQuery(
+                text=question,
+                top_n=top_n,
+                filters=self.answer_filters(filters, include_community),
+            ),
+            trace,
+        )
+        threshold = self._abst.min_rerank_score if min_rerank_score is None else min_rerank_score
+        reason = pre_generation_gate(
+            retrieval, min_score=threshold, min_supporting=self._abst.min_supporting_chunks
+        )
+        if reason is not None:
+            return _Prepared(retrieval, (), None, reason)
+        context = select_context(
+            retrieval.candidates,
+            max_tokens=self._gen.max_context_tokens,
+            min_score=self._gen.context_min_score,
+            max_chunks=self._gen.max_context_chunks,
+        )
+        return _Prepared(retrieval, context, build_prompt(question, context), None)
+
+    def _gated(self, prep: _Prepared, trace: TraceRecorder) -> AnswerOutcome:
+        assert prep.gate is not None
+        return self._outcome(abstain(prep.gate), prep.retrieval, (), None, trace)
+
+    def _verify(
+        self, prompt: Prompt, raw: str, completion: Completion, trace: TraceRecorder
+    ) -> tuple[GroundedAnswer, CitationVerification]:
+        with trace.stage(Stage.VERIFY_CITATIONS):
+            return verify_answer(
+                raw,
+                prompt.context_keys,
+                policy=self._gen.uncited_sentence_policy,
+                finish_reason=completion.finish_reason,
+            )
 
     async def _repair(
         self,
@@ -174,14 +325,8 @@ class GroundedAnswerer:
                 log.warning("citation_repair_failed", error=str(exc), attempt=attempts)
                 break
             trace.add_usage(fixed.usage)
-            with trace.stage(Stage.VERIFY_CITATIONS):
-                # Only passages shown in the repair call count as valid citations.
-                candidate, checked = verify_answer(
-                    fixed.text,
-                    shown.context_keys,
-                    policy=self._gen.uncited_sentence_policy,
-                    finish_reason=fixed.finish_reason,
-                )
+            # Only passages shown in the repair call count as valid citations.
+            candidate, checked = self._verify(shown, fixed.text, fixed, trace)
             if candidate.abstained or checked.dropped_sentences >= verification.dropped_sentences:
                 break
             answer, verification, raw, repaired = candidate, checked, fixed.text, True

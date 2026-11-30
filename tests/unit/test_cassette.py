@@ -5,10 +5,12 @@ from pathlib import Path
 import pytest
 
 from hybrid_rag.domain.models import TokenUsage
-from hybrid_rag.evals.cassette import Cassette, CassetteMissError, CassetteReranker
+from hybrid_rag.evals.cassette import Cassette, CassetteLLM, CassetteMissError, CassetteReranker
 from hybrid_rag.evals.runner import _cost_by_model
+from hybrid_rag.generation.fake_llm import ScriptedLLM
 from hybrid_rag.observability.cost import ModelPrice, PriceTable
 from hybrid_rag.providers.base import Reranked
+from hybrid_rag.providers.llm import ChatMessage, Completion
 
 
 class BilledReranker:
@@ -93,3 +95,23 @@ async def test_run_eval_closes_providers_it_built_but_not_injected_ones(
     injected = fresh()
     await runner.run_eval(corpus, cfg.settings, cfg.eval, cfg.gate, providers=injected)
     assert isinstance(injected.llm, ClosingLLM) and not injected.llm.closed
+
+
+async def test_streamed_and_plain_calls_share_one_recording(tmp_path: Path) -> None:
+    path = tmp_path / "chat.jsonl"
+    messages = [ChatMessage("user", "q")]
+    rec = Cassette(path, "record")
+    inner = ScriptedLLM(["Refunds take five days [a:c0001]."])
+    items = [i async for i in CassetteLLM(inner, rec, model="m").stream(messages)]
+    assert "".join(i for i in items if isinstance(i, str)) == "Refunds take five days [a:c0001]."
+    assert len(items) > 2  # passed through piece by piece while recording
+    rec.save()
+
+    replay = Cassette(path, "replay")
+    plain = await CassetteLLM(None, replay, model="fake-scripted").complete(messages)
+    assert plain.text == "Refunds take five days [a:c0001]."
+    streamed = [i async for i in CassetteLLM(None, replay, model="fake-scripted").stream(messages)]
+    final = streamed[-1]
+    assert isinstance(final, Completion) and final == plain
+    assert "".join(i for i in streamed if isinstance(i, str)) == plain.text
+    assert replay.hits == 2 and replay.misses == 0

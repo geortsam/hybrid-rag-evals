@@ -219,3 +219,83 @@ def verify_answer(
 
 def abstain(reason: AbstentionReason) -> GroundedAnswer:
     return GroundedAnswer(text=ABSTENTION_MESSAGE, abstained=True, abstention_reason=reason)
+
+
+@dataclass(frozen=True, slots=True)
+class ReleasedSentence:
+    """A verified sentence, ready to show while the answer is still being generated.
+
+    ``separator`` goes before the text ("" first, " " on the same line, "\\n" on a new
+    one), so joining ``separator + sentence.text`` over every release gives ``answer.text``.
+    """
+
+    index: int
+    sentence: AttributedSentence
+    separator: str
+
+
+_OPEN_BRACKET = re.compile(r"\[[^\[\]\n]*$")
+
+
+class SentenceReleaser:
+    """Releases sentences of a streaming answer as soon as they pass the citation check.
+
+    A sentence is final once the next substantive sentence has started: until then, a
+    citation that follows its full stop (``... days. [a:c0001]``), or a citation-only line
+    below it, could still attach to it. Released sentences are exactly the first sentences
+    :func:`verify_answer` keeps for the whole text, so a client can show them at once and
+    never has to take one back. Under the ``reject`` policy one bad sentence abstains the
+    whole answer, so nothing is released before the end.
+    """
+
+    def __init__(self, context_keys: Collection[str], *, policy: Policy = "drop") -> None:
+        self._keys = frozenset(context_keys)
+        self._policy = policy
+        self._text = ""
+        self._decided = 0  # sentences (from the start) already released or skipped
+        self._last_line: int | None = None
+        self.released: list[AttributedSentence] = []
+
+    @property
+    def text(self) -> str:
+        """Everything fed so far: the raw model output."""
+        return self._text
+
+    def feed(self, delta: str) -> list[ReleasedSentence]:
+        self._text += delta
+        if self._policy == "reject":
+            return []
+        _, sentences = _analyse(self._text, self._keys)
+        if len(sentences) < 2 or not _has_started(sentences[-1].text):
+            return []
+        return self._release(sentences[:-1])
+
+    def finish(self, answer: GroundedAnswer) -> list[ReleasedSentence]:
+        """The sentences not yet released, once the output is complete.
+
+        ``answer`` is the :func:`verify_answer` result for the full text; an abstention
+        releases nothing more. Afterwards ``released`` equals ``answer.sentences``.
+        """
+        if answer.abstained:
+            return []
+        _, sentences = _analyse(self._text, self._keys)
+        return self._release(sentences)
+
+    def _release(self, final: list[_Sentence]) -> list[ReleasedSentence]:
+        out: list[ReleasedSentence] = []
+        for s in final[self._decided :]:
+            if not (s.substantive and s.valid and not s.abstention):
+                continue
+            same_line = s.line == self._last_line
+            sep = "" if self._last_line is None else (" " if same_line else "\n")
+            sentence = AttributedSentence(text=s.text, citations=_dedupe(s.valid))
+            out.append(ReleasedSentence(index=len(self.released), sentence=sentence, separator=sep))
+            self.released.append(sentence)
+            self._last_line = s.line
+        self._decided = max(self._decided, len(final))
+        return out
+
+
+def _has_started(fragment: str) -> bool:
+    """True when the last sentence so far has a word outside citations, even unfinished ones."""
+    return bool(_WORD.search(_BRACKET.sub("", _OPEN_BRACKET.sub("", fragment))))

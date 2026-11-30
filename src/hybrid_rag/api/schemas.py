@@ -9,6 +9,7 @@ from hybrid_rag.domain.models import (
     TRUST_KEY,
     ChunkId,
     ChunkingConfig,
+    Citation,
     CitationVerification,
     DocId,
     DocumentIn,
@@ -141,6 +142,40 @@ class QueryResponse(ApiModel):
         default=None, description="Absent when generation was skipped by the abstention gate."
     )
     trace: QueryTrace | None = None
+
+
+class StreamStarted(ApiModel):
+    """``retrieval`` event: the first thing /v1/query/stream sends."""
+
+    request_id: str
+    sources: list[SourceSnippet] = Field(
+        description="Passages shown to the model. `cited` is false here; the `done` event "
+        "says which ones the answer cites."
+    )
+    retrieval_confidence: float
+    degraded: list[RetrievalComponent] = Field(default_factory=list)
+    generating: bool = Field(
+        description="false when the abstention gate stopped before generation: `done` follows "
+        "at once with the abstention."
+    )
+
+
+class StreamSentence(ApiModel):
+    """``sentence`` event: one sentence that passed the citation check."""
+
+    index: int
+    text: str
+    citations: tuple[Citation, ...]
+    separator: str = Field(
+        description='Goes before `text`: "" for the first sentence, " " on the same line, '
+        '"\\n" on a new one. Appending separator + text rebuilds the answer.'
+    )
+
+
+class StreamRevised(ApiModel):
+    """``revised`` event: a citation repair improved the answer; replace what was shown."""
+
+    answer: GroundedAnswer
 
 
 class RetrieveRequest(ApiModel):
