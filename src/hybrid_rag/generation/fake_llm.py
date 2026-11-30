@@ -6,12 +6,18 @@ exact abstention phrase when nothing overlaps enough.
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 
 from hybrid_rag.domain.models import ABSTENTION_MESSAGE, TokenUsage
 from hybrid_rag.generation.prompts import parse_user_message
 from hybrid_rag.providers.base import ProviderError
-from hybrid_rag.providers.llm import ChatMessage, Completion
+from hybrid_rag.providers.llm import (
+    ChatMessage,
+    Completion,
+    StreamItem,
+    replay_stream,
+    text_pieces,
+)
 from hybrid_rag.text import content_terms, word_tokens
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
@@ -65,6 +71,10 @@ class ExtractiveLLM:
         usage = _usage(self._model, messages, text)
         return Completion(text=text, usage=usage, finish_reason="stop")
 
+    async def stream(self, messages: Sequence[ChatMessage]) -> AsyncGenerator[StreamItem, None]:
+        async for item in replay_stream(await self.complete(messages)):
+            yield item
+
 
 class ScriptedLLM:
     """Returns canned outputs (or a function of the prompt); can simulate outages."""
@@ -75,12 +85,17 @@ class ScriptedLLM:
         *,
         model: str = "fake-scripted",
         finish_reason: str = "stop",
+        stream_words: int = 1,
     ) -> None:
         self._responses = responses
         self._model = model
         self._finish = finish_reason
+        self._stream_words = stream_words
         self.calls: list[Sequence[ChatMessage]] = []
         self.fail_with: Exception | None = None
+        # Raised halfway through a streamed answer, after some text has gone out.
+        self.fail_mid_stream: Exception | None = None
+        self.open_streams = 0  # streams started and not yet closed
 
     @property
     def model(self) -> str:
@@ -99,3 +114,16 @@ class ScriptedLLM:
         return Completion(
             text=text, usage=_usage(self._model, messages, text), finish_reason=self._finish
         )
+
+    async def stream(self, messages: Sequence[ChatMessage]) -> AsyncGenerator[StreamItem, None]:
+        completion = await self.complete(messages)
+        pieces = text_pieces(completion.text, self._stream_words)
+        self.open_streams += 1
+        try:
+            for i, piece in enumerate(pieces):
+                if self.fail_mid_stream is not None and i == len(pieces) // 2:
+                    raise self.fail_mid_stream
+                yield piece
+            yield completion
+        finally:
+            self.open_streams -= 1

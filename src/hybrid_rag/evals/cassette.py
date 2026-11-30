@@ -11,13 +11,21 @@ a recorded run and its replay see bit-identical inputs.
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from pathlib import Path
 from typing import Any, Literal
 
 from hybrid_rag.domain.models import TokenUsage
 from hybrid_rag.providers.base import EmbeddingProvider, Embeddings, Reranked, Reranker
-from hybrid_rag.providers.llm import ChatMessage, Completion, LLMProvider
+from hybrid_rag.providers.llm import (
+    ChatMessage,
+    Completion,
+    LLMProvider,
+    StreamItem,
+    replay_stream,
+    stream_completion,
+)
 
 CassetteMode = Literal["record", "replay"]
 
@@ -168,18 +176,51 @@ class CassetteLLM:
     def model(self) -> str:
         return self._model
 
-    async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
-        payload = {"model": self._model, "messages": [[m.role, m.content] for m in messages]}
-        hit = self._c.lookup("chat", payload)
-        if hit is None:
-            assert self._inner is not None
-            fresh = await self._inner.complete(messages)
-            hit = {
+    def _payload(self, messages: Sequence[ChatMessage]) -> dict[str, Any]:
+        return {"model": self._model, "messages": [[m.role, m.content] for m in messages]}
+
+    def _store(self, payload: dict[str, Any], fresh: Completion) -> None:
+        self._c.put(
+            "chat",
+            payload,
+            {
                 "text": fresh.text,
                 "usage": _usage_dump(fresh.usage),
                 "finish_reason": fresh.finish_reason,
-            }
-            self._c.put("chat", payload, hit)
+            },
+        )
+
+    @staticmethod
+    def _completion(hit: dict[str, Any]) -> Completion:
         return Completion(
             text=hit["text"], usage=TokenUsage(**hit["usage"]), finish_reason=hit["finish_reason"]
         )
+
+    async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
+        payload = self._payload(messages)
+        hit = self._c.lookup("chat", payload)
+        if hit is not None:
+            return self._completion(hit)
+        assert self._inner is not None
+        fresh = await self._inner.complete(messages)
+        self._store(payload, fresh)
+        return fresh
+
+    async def stream(self, messages: Sequence[ChatMessage]) -> AsyncGenerator[StreamItem, None]:
+        """Same key as :meth:`complete`: a streamed and a plain call share one recording.
+
+        Recording passes the provider's deltas through as they arrive; replay streams the
+        recorded text word by word.
+        """
+        payload = self._payload(messages)
+        hit = self._c.lookup("chat", payload)
+        if hit is not None:
+            async for item in replay_stream(self._completion(hit)):
+                yield item
+            return
+        assert self._inner is not None
+        async with aclosing(stream_completion(self._inner, messages)) as items:
+            async for item in items:
+                if isinstance(item, Completion):
+                    self._store(payload, item)
+                yield item

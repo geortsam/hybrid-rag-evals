@@ -1,3 +1,4 @@
+from contextlib import aclosing
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -10,7 +11,14 @@ from hybrid_rag.domain.models import ABSTENTION_MESSAGE
 from hybrid_rag.generation.fake_llm import ExtractiveLLM, ScriptedLLM
 from hybrid_rag.generation.prompts import build_prompt
 from hybrid_rag.providers.base import ProviderError
-from hybrid_rag.providers.llm import ChatMessage, LLMProvider, OpenAICompatibleLLM
+from hybrid_rag.providers.llm import (
+    ChatMessage,
+    Completion,
+    LLMProvider,
+    OpenAICompatibleLLM,
+    stream_completion,
+    text_pieces,
+)
 from tests.conftest import scored_chunk
 
 MESSAGES = (ChatMessage("system", "rules"), ChatMessage("user", "question"))
@@ -184,3 +192,158 @@ async def test_openai_adapters_close_only_clients_they_created() -> None:
     )
     await emb.aclose()
     assert emb._client.is_closed()
+
+
+# ------------------------------------------------------------------ streaming ---
+
+
+def _chunk(content: str | None, finish: str | None = None, usage: Any = None) -> Any:
+    choices = (
+        []
+        if content is None and finish is None
+        else [SimpleNamespace(delta=SimpleNamespace(content=content), finish_reason=finish)]
+    )
+    return SimpleNamespace(choices=choices, usage=usage)
+
+
+class StubChunks:
+    """An openai AsyncStream stand-in: async-iterable and an async context manager."""
+
+    def __init__(self, chunks: list[Any], fail_after: int | None = None) -> None:
+        self.chunks = chunks
+        self.fail_after = fail_after
+        self.closed = False
+
+    async def __aenter__(self) -> "StubChunks":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        self.closed = True
+
+    async def __aiter__(self) -> Any:
+        for i, chunk in enumerate(self.chunks):
+            if self.fail_after is not None and i == self.fail_after:
+                raise openai.OpenAIError("stream reset")
+            yield chunk
+
+
+class StreamingStubChat(StubChat):
+    def __init__(self, chunks: StubChunks) -> None:
+        super().__init__()
+        self.stream = chunks
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.kwargs = kwargs
+        return self.stream
+
+
+async def test_openai_stream_yields_deltas_then_the_completion() -> None:
+    usage = SimpleNamespace(prompt_tokens=10, completion_tokens=3, cost=0.001)
+    chunks = StubChunks(
+        [_chunk("Hel"), _chunk("lo"), _chunk(None), _chunk("!", "stop"), _chunk(None, usage=usage)]
+    )
+    stub = StreamingStubChat(chunks)
+    items = [i async for i in openai_llm(stub).stream(MESSAGES)]
+    assert items[:3] == ["Hel", "lo", "!"]
+    final = items[-1]
+    assert isinstance(final, Completion) and len(items) == 4
+    assert final.text == "Hello!" and final.finish_reason == "stop"
+    assert (final.usage.prompt_tokens, final.usage.completion_tokens) == (10, 3)
+    assert final.usage.reported_cost_usd == 0.001
+    assert stub.kwargs["stream"] is True
+    assert stub.kwargs["stream_options"] == {"include_usage": True}
+    assert chunks.closed
+
+
+async def test_openai_stream_usage_option_can_be_turned_off() -> None:
+    stub = StreamingStubChat(StubChunks([_chunk("x", "stop")]))
+    items = [i async for i in openai_llm(stub, stream_usage=False).stream(MESSAGES)]
+    assert "stream_options" not in stub.kwargs
+    final = items[-1]
+    assert isinstance(final, Completion) and final.usage.completion_tokens == 0
+
+
+async def test_openai_stream_errors_and_early_close() -> None:
+    failing = StubChunks([_chunk("a"), _chunk("b")], fail_after=1)
+    with pytest.raises(ProviderError, match="stream reset"):
+        _ = [i async for i in openai_llm(StreamingStubChat(failing)).stream(MESSAGES)]
+    assert failing.closed
+
+    chunks = StubChunks([_chunk("a"), _chunk("b"), _chunk("c")])
+    async with aclosing(openai_llm(StreamingStubChat(chunks)).stream(MESSAGES)) as items:
+        assert await anext(items) == "a"
+    assert chunks.closed  # the HTTP response is closed, so the server stops generating
+
+
+class StubAnthropicStream:
+    def __init__(self, texts: list[str], error: Exception | None = None) -> None:
+        self.texts = texts
+        self.error = error
+        self.kwargs: dict[str, Any] = {}
+        self.closed = False
+
+    def stream(self, **kwargs: Any) -> "StubAnthropicStream":
+        self.kwargs = kwargs
+        return self
+
+    async def __aenter__(self) -> "StubAnthropicStream":
+        if self.error:
+            raise self.error
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        self.closed = True
+
+    @property
+    async def text_stream(self) -> Any:  # an async iterator attribute, as in the SDK
+        for t in self.texts:
+            yield t
+
+    async def get_final_message(self) -> Any:
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="".join(self.texts))],
+            usage=SimpleNamespace(input_tokens=5, output_tokens=2),
+            stop_reason="end_turn",
+        )
+
+
+async def test_anthropic_stream_yields_text_then_the_final_message() -> None:
+    anthropic = pytest.importorskip("anthropic")
+    from hybrid_rag.providers.anthropic_llm import AnthropicLLM
+
+    stub = StubAnthropicStream(["Answer ", "[a:c0001]."])
+    llm = AnthropicLLM(
+        LLMSettings(kind="anthropic", model="claude-x"), client=SimpleNamespace(messages=stub)
+    )
+    items = [i async for i in llm.stream(MESSAGES)]
+    assert items[:2] == ["Answer ", "[a:c0001]."]
+    final = items[-1]
+    assert isinstance(final, Completion)
+    assert final.text == "Answer [a:c0001]." and final.finish_reason == "stop"
+    assert (final.usage.prompt_tokens, final.usage.completion_tokens) == (5, 2)
+    assert stub.kwargs["system"] == "rules" and stub.closed
+
+    failing = StubAnthropicStream([], error=anthropic.AnthropicError("overloaded"))
+    llm = AnthropicLLM(
+        LLMSettings(kind="anthropic", model="claude-x"), client=SimpleNamespace(messages=failing)
+    )
+    with pytest.raises(ProviderError, match="overloaded"):
+        _ = [i async for i in llm.stream(MESSAGES)]
+
+
+async def test_stream_completion_falls_back_to_one_piece() -> None:
+    class Plain:
+        model = "plain"
+
+        async def complete(self, messages: Any) -> Completion:
+            return await ScriptedLLM(["whole answer"]).complete(messages)
+
+    items = [i async for i in stream_completion(Plain(), MESSAGES)]
+    assert items[0] == "whole answer" and isinstance(items[1], Completion)
+
+
+def test_text_pieces_join_back_exactly() -> None:
+    text = "A b  c\n\nd [x:c0001]. "
+    assert "".join(text_pieces(text)) == text
+    assert "".join(text_pieces(text, words=3)) == text
+    assert text_pieces("") == []
