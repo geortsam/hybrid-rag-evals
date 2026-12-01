@@ -49,6 +49,7 @@ def _response(rid: str, outcome: AnswerOutcome, include_trace: bool) -> QueryRes
         sources=[SourceSnippet.from_scored(s, cited) for s in outcome.context],
         retrieval_confidence=outcome.retrieval.confidence,
         degraded=list(outcome.retrieval.degraded),
+        subqueries=list(outcome.retrieval.subqueries),
         verification=outcome.verification,
         trace=outcome.trace if include_trace else None,
     )
@@ -171,6 +172,7 @@ async def _events(
                     sources=[SourceSnippet.from_scored(s, frozenset()) for s in first.context],
                     retrieval_confidence=first.retrieval.confidence,
                     degraded=list(first.retrieval.degraded),
+                    subqueries=list(first.retrieval.subqueries),
                     generating=first.generating,
                 ),
             )

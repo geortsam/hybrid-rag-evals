@@ -150,6 +150,9 @@ class ExampleResult(EvalModel):
     answerable: bool
     tags: tuple[str, ...] = ()
     retrieved_keys: tuple[str, ...]
+    subqueries: tuple[str, ...] = Field(
+        default=(), description="Parts the question was searched as; empty when searched whole."
+    )
     relevant_ranks: tuple[int, ...] = Field(description="1-based ranks of relevant hits.")
     recall_at_k: dict[int, Fraction]
     reciprocal_rank: Fraction

@@ -12,7 +12,7 @@ output, releasing each sentence as soon as it passes the citation check.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 
@@ -49,6 +49,7 @@ from hybrid_rag.observability.logging import get_logger
 from hybrid_rag.observability.timing import TraceRecorder
 from hybrid_rag.providers.base import ProviderError
 from hybrid_rag.providers.llm import Completion, LLMProvider, stream_completion
+from hybrid_rag.retrieval.decompose import QueryDecomposer
 from hybrid_rag.retrieval.hybrid import Retriever
 
 log = get_logger("hybrid_rag.answerer")
@@ -129,6 +130,7 @@ class GroundedAnswerer:
         self._abst = abstention
         self._pricing = pricing or PriceTable()
         self._slots = asyncio.Semaphore(generation.max_concurrency)
+        self._decomposer = QueryDecomposer(llm, max_parts=generation.max_question_parts)
 
     async def answer(
         self,
@@ -246,15 +248,28 @@ class GroundedAnswerer:
         include_community: bool | None,
         trace: TraceRecorder,
     ) -> _Prepared:
-        """Retrieve, apply the abstention gate, and build the prompt."""
-        retrieval = await self._retriever.retrieve(
-            RetrievalQuery(
-                text=question,
-                top_n=top_n,
-                filters=self.answer_filters(filters, include_community),
-            ),
-            trace,
+        """Retrieve (per part, if the question splits), apply the abstention gate, and build
+        the prompt. The prompt always carries the original question."""
+        query = RetrievalQuery(
+            text=question,
+            top_n=top_n,
+            filters=self.answer_filters(filters, include_community),
         )
+        parts: Sequence[str] = [question]
+        if self._gen.decompose_questions:
+            async with self._slots:
+                parts = await self._decomposer.parts(question, trace)
+        if len(parts) > 1:
+            slots: list[int] | None = None
+            if self._gen.decompose_keep_whole:
+                # The whole question stays the primary ranking: after every ranking's best,
+                # it takes two passages per round and each part one. A split adds each
+                # part's best passages without pushing out what the whole question found.
+                slots = [2] + [1] * len(parts)
+                parts = [question, *parts]
+            retrieval = await self._retriever.retrieve_parts(query, parts, trace, slots=slots)
+        else:
+            retrieval = await self._retriever.retrieve(query, trace)
         threshold = self._abst.min_rerank_score if min_rerank_score is None else min_rerank_score
         reason = pre_generation_gate(
             retrieval, min_score=threshold, min_supporting=self._abst.min_supporting_chunks

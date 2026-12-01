@@ -5,6 +5,7 @@ the prompt, quotes the sentences that best overlap the question, cites them, and
 exact abstention phrase when nothing overlaps enough.
 """
 
+import json
 import re
 from collections.abc import AsyncGenerator, Callable, Sequence
 
@@ -18,9 +19,23 @@ from hybrid_rag.providers.llm import (
     replay_stream,
     text_pieces,
 )
+from hybrid_rag.retrieval.decompose import DECOMPOSE_MARKER
 from hybrid_rag.text import content_terms, word_tokens
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_AND_CLAUSE = re.compile(r",\s+and\s+", re.IGNORECASE)
+
+
+def split_question(question: str) -> list[str]:
+    """A rule-based stand-in for model decomposition: sentences, then ", and" clauses.
+    Fragments with fewer than two content words stay with the question."""
+    parts = [
+        clause.strip()
+        for sentence in _SENTENCE.split(question.strip())
+        for clause in _AND_CLAUSE.split(sentence)
+    ]
+    parts = [p for p in parts if len(content_terms(p)) >= 2]
+    return parts if len(parts) > 1 else [question]
 
 
 def _usage(model: str, messages: Sequence[ChatMessage], text: str) -> TokenUsage:
@@ -44,6 +59,11 @@ class ExtractiveLLM:
     async def complete(self, messages: Sequence[ChatMessage]) -> Completion:
         self.calls += 1
         user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        if messages and messages[0].content.startswith(DECOMPOSE_MARKER):
+            text = json.dumps(split_question(user.removeprefix("Question: ")))
+            return Completion(
+                text=text, usage=_usage(self._model, messages, text), finish_reason="stop"
+            )
         question, sources = parse_user_message(user)
         q = content_terms(question)
         scored: list[tuple[float, int, str, str]] = []

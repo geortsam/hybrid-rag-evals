@@ -45,6 +45,9 @@ The full response also carries:
 
 - `sources`: the passages shown to the model, each with a `cited` flag and its `trust` tier;
 - `retrieval_confidence` and `degraded`: components skipped for this query;
+- `subqueries`: the searches run when the question was split into parts
+  (`HRAG_GENERATION__DECOMPOSE_QUESTIONS`), the question itself first; empty when it was
+  searched whole;
 - `verification`: what the citation checker removed or dropped;
 - `trace`: per-stage timings, token usage and cost, unless `include_trace: false`.
 
@@ -81,7 +84,7 @@ data: { …the same body as POST /v1/query… }
 
 | Event | When | Data |
 |---|---|---|
-| `retrieval` | First, before the model is called | The passages the answer will be grounded in. `cited` is false until `done`. `generating: false` means the gate abstained and `done` follows at once. |
+| `retrieval` | First, before the model is called | The passages the answer will be grounded in, and `subqueries` if the question was split. `cited` is false until `done`. `generating: false` means the gate abstained and `done` follows at once. |
 | `sentence` | Each time a sentence is final and cited | `index`, `text`, `citations`, and `separator` ("", " " or a newline): appending `separator + text` rebuilds `answer.text`. |
 | `revised` | At most once, after the stream | A citation repair improved the answer. Its `answer` replaces everything streamed so far. |
 | `done` | Last | Exactly the `POST /v1/query` response for the same model output. |
