@@ -93,6 +93,16 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
 - **Ranks over scores for fusion.** RRF needs no calibration between unbounded BM25 scores
   and cosine similarities. A cross-encoder then gives the calibrated relevance signal that
   abstention needs, as a sigmoid in [0, 1].
+- **Split questions, but keep searching them whole.** A cross-encoder scores passages
+  against the whole question, so one part of a two-part question can crowd the other's
+  passage out of the context ([measured](evaluation.md#question-splitting)). With splitting
+  on, each part is searched and reranked on its own, and the rankings are merged in rounds:
+  first every ranking's best passage, so each part is represented whatever the context
+  size, then two passages from the whole question for each one from a part. The whole
+  question stays in because searching only the parts lost recall offline (multi-hop
+  Recall@5 0.882 → 0.853): a split can add passages, but cannot push out what the unsplit
+  search ranks near the top. Confidence is the best ranking's, since one well-supported part
+  is enough to attempt an answer and the model says what the sources do not cover.
 - **One identity everywhere.** `doc_id:chunk_id` is the citation syntax, the primary key and
   the join key in eval reports. The model copies it from `<source id="…">` and never has to
   construct one.
