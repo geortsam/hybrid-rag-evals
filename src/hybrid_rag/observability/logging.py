@@ -85,6 +85,7 @@ def query_event(
         "confidence": round(retrieval.confidence, 4),
         "degraded": list(retrieval.degraded),
         "n_candidates": len(retrieval.candidates),
+        "n_subqueries": len(retrieval.subqueries),
         "n_context": len(context),
         # Non-zero only when a request opted in to unverified sources: worth alerting on.
         "n_community_context": sum(

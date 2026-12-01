@@ -252,6 +252,7 @@ async def _score_example(
             answerable=example.answerable,
             tags=example.tags,
             retrieved_keys=tuple(c.key for c in ranked),
+            subqueries=outcome.retrieval.subqueries,
             relevant_ranks=tuple(rel),
             recall_at_k=(
                 {k: recall_at_k(ev_ranks, k) for k in config.k_values} if example.answerable else {}

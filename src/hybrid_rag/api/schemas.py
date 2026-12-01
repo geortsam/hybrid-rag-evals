@@ -138,6 +138,12 @@ class QueryResponse(ApiModel):
     sources: list[SourceSnippet]
     retrieval_confidence: float
     degraded: list[RetrievalComponent] = Field(default_factory=list)
+    subqueries: list[str] = Field(
+        default_factory=list,
+        description="The searches run when the question was split "
+        "(HRAG_GENERATION__DECOMPOSE_QUESTIONS): the question itself, then each part. Empty "
+        "when it was searched once, whole.",
+    )
     verification: CitationVerification | None = Field(
         default=None, description="Absent when generation was skipped by the abstention gate."
     )
@@ -154,6 +160,7 @@ class StreamStarted(ApiModel):
     )
     retrieval_confidence: float
     degraded: list[RetrievalComponent] = Field(default_factory=list)
+    subqueries: list[str] = Field(default_factory=list)
     generating: bool = Field(
         description="false when the abstention gate stopped before generation: `done` follows "
         "at once with the abstention."

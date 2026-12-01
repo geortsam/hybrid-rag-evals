@@ -99,6 +99,20 @@ class GenerationSettings(_Section):
         description="A repair call sees the passages the answer already cites plus this many "
         "top-ranked ones, not the whole context. Set it to max_context_chunks to resend all.",
     )
+    decompose_questions: bool = Field(
+        default=False,
+        description="Ask the model to split a question that needs several facts into parts, "
+        "and search and rerank each part separately. Costs one small model call per question "
+        "and one rerank per extra part. Off: every question is searched as a whole.",
+    )
+    max_question_parts: Annotated[int, Field(ge=2, le=5)] = 3
+    decompose_keep_whole: bool = Field(
+        default=True,
+        description="When a question is split, also search it whole. That ranking leads the "
+        "merge (after every ranking's best passage, two of its passages for each one from a "
+        "part), so a bad split cannot push out what the whole question finds near the top. "
+        "One more rerank per split question.",
+    )
     include_community_sources: bool = Field(
         default=False,
         description="Let answers use documents ingested with trust=community. Off by default: "

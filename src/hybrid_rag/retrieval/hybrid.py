@@ -44,6 +44,64 @@ class Retriever(Protocol):
         self, query: RetrievalQuery, trace: TraceRecorder | None = None
     ) -> RetrievalResult: ...
 
+    async def retrieve_parts(
+        self,
+        query: RetrievalQuery,
+        parts: Sequence[str],
+        trace: TraceRecorder | None = None,
+        *,
+        slots: Sequence[int] | None = None,
+    ) -> RetrievalResult: ...
+
+
+def interleave_parts(
+    query: RetrievalQuery,
+    parts: Sequence[str],
+    results: Sequence[RetrievalResult],
+    top_n: int,
+    *,
+    slots: Sequence[int] | None = None,
+) -> RetrievalResult:
+    """Merge per-part rankings in rounds, skipping repeats. The first round takes each
+    ranking's best passage, so every part's best sits in the top ``len(results)`` whatever
+    the context size and however strongly another part matches. Later rounds take
+    ``slots[i]`` new passages from ranking ``i`` (default 1 each).
+
+    Rerank scores stay relative to the part that found the passage. Confidence is the best
+    part's: one well-supported part is enough to attempt an answer, and the model says what
+    the sources do not cover.
+    """
+    queues = [list(r.candidates) for r in results]
+    per_round = list(slots) if slots is not None else [1] * len(results)
+    merged: list[ScoredChunk] = []
+    seen: set[str] = set()
+    first_round = True
+    while len(merged) < top_n and any(queues):
+        for index, queue in enumerate(queues):
+            quota = 1 if first_round else per_round[index]
+            taken = 0
+            while queue and taken < quota and len(merged) < top_n:
+                candidate = queue.pop(0)
+                if candidate.chunk.key not in seen:
+                    seen.add(candidate.chunk.key)
+                    merged.append(
+                        candidate.model_copy(
+                            update={"final_rank": len(merged) + 1, "subquery": index}
+                        )
+                    )
+                    taken += 1
+        first_round = False
+    degraded: list[RetrievalComponent] = []
+    for r in results:
+        degraded.extend(d for d in r.degraded if d not in degraded)
+    return RetrievalResult(
+        query=query,
+        candidates=tuple(merged),
+        confidence=max((r.confidence for r in results), default=0.0),
+        degraded=tuple(degraded),
+        subqueries=tuple(parts),
+    )
+
 
 class HybridRetriever:
     def __init__(
@@ -150,6 +208,24 @@ class HybridRetriever:
             confidence=self._confidence(candidates, degraded),
             degraded=tuple(degraded),
         )
+
+    async def retrieve_parts(
+        self,
+        query: RetrievalQuery,
+        parts: Sequence[str],
+        trace: TraceRecorder | None = None,
+        *,
+        slots: Sequence[int] | None = None,
+    ) -> RetrievalResult:
+        """Search and rerank each part of a split question on its own (concurrently), then
+        interleave the rankings (see :func:`interleave_parts`). Stage timings add up across
+        the parts."""
+        trace = trace or TraceRecorder()
+        results = await asyncio.gather(
+            *(self.retrieve(query.model_copy(update={"text": part}), trace) for part in parts)
+        )
+        top_n = query.top_n or self._s.rerank_top_n
+        return interleave_parts(query, parts, results, top_n, slots=slots)
 
     @staticmethod
     def _order(

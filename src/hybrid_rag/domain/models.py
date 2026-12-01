@@ -254,6 +254,11 @@ class ScoredChunk(DomainModel):
     rrf_score: NonNegativeFloat
     rerank_score: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
     final_rank: Annotated[int, Field(ge=1)]
+    subquery: Annotated[int, Field(ge=0)] | None = Field(
+        default=None,
+        description="Which part of a split question found this passage (index into "
+        "RetrievalResult.subqueries); its scores are relative to that part.",
+    )
 
     @model_validator(mode="after")
     def _came_from_somewhere(self) -> Self:
@@ -273,6 +278,11 @@ class RetrievalResult(DomainModel):
     )
     degraded: tuple[RetrievalComponent, ...] = Field(
         default=(), description="Components that failed and were skipped for this query."
+    )
+    subqueries: tuple[str, ...] = Field(
+        default=(),
+        description="The searches run for a split question: the question itself (unless "
+        "decompose_keep_whole is off), then each part. Empty when it was searched once, whole.",
     )
 
     @model_validator(mode="after")
@@ -392,6 +402,7 @@ class Stage(StrEnum):
     RETRIEVE_LEXICAL = "retrieve_lexical"
     FUSE = "fuse"
     RERANK = "rerank"
+    DECOMPOSE = "decompose"
     GENERATE = "generate"
     VERIFY_CITATIONS = "verify_citations"
     REPAIR_CITATIONS = "repair_citations"

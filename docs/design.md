@@ -18,6 +18,11 @@ sequenceDiagram
     participant V as Verifier
 
     U->>A: POST /v1/query {question}
+    opt decompose_questions on
+        A->>L: list the separate searches this question needs
+        L-->>A: parts (a single part means search it whole)
+        Note over A,R: the question and each part go through the steps below,<br/>concurrently, and the rankings are merged
+    end
     A->>R: retrieve(question, top_n)
     par dense branch
         R->>R: embed query
@@ -136,6 +141,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Stores | One **contract suite** run against both backends: replace semantics, cascades, filters, queries that look like query syntax, dimension guards, and embedding spaces (writes must cover every live space, a backfill that never overwrites, activation, rollback, drop). Postgres rankings are also checked against the in-memory backend as an oracle. |
 | BM25 parity | On all 46 golden v1 questions, ParadeDB and the in-memory index agree on the top-1 lexical hit 100% of the time and share 94.8% of the top 5 and 98.3% of the top 10. The full offline eval on Postgres produces the same summary and the same 46 answers as in memory. Thresholds sit just below these numbers, so an image upgrade that changes rankings fails. |
 | Retrieval | Score lineage, filters, weights, dense outage (continue on BM25), reranker outage (confidence 0), storage errors not swallowed. |
+| Question splitting | Parsing the model's parts (code fences, an array inside an object, duplicates, the cap, unparseable replies); falling back to the whole question on a provider error or a single part; the merge taking every ranking's best first, then weighted turns, skipping repeats; a part's own search bringing back the passage the whole question ranked out of the context; the answer prompt containing every part's best passage; a question that does not split producing the same prompt as splitting off; `subqueries` in the API response; the offline model's rule-based splitter. |
 | Generation | Citation verification edge cases, abstention gate, prompt-injection escaping, budgeted context, concurrency limit, adapter request mapping (OpenAI-compatible and Anthropic). |
 | API | Ingest → query → delete over ASGI; validation; request-id propagation; 503 and 500 mapping without leaking internals; structured logs. Also against real Postgres. |
 | Evals | Metric maths (percentiles checked against numpy), dataset integrity (including `also` quotes), dev/test split selection, alternative spellings, forbidden-content detection, determinism across runs, record → replay identity, loud failure on replay misses, gate messages, calibration on dev, CLI. |
