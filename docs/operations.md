@@ -63,6 +63,8 @@ that matter most:
 | `HRAG_GENERATION__CITATION_REPAIR_ATTEMPTS` | `1` | Re-cite calls before uncited sentences are dropped; `0` disables. |
 | `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
+| `HRAG_GENERATION__DECOMPOSE_QUESTIONS` | `false` | Split a question that needs several facts into separate searches, searched and reranked concurrently. Adds one small model call before retrieval on every question (Haiku: p50 0.74 s) and about 40% to the cost of a hosted reranker. Turn on when users ask questions that combine facts from different documents ([measured effect](evaluation.md#question-splitting)). |
+| `HRAG_GENERATION__MAX_QUESTION_PARTS` / `DECOMPOSE_KEEP_WHOLE` | 3 / `true` | The most parts a question is split into; whether the whole question is still searched, leading the merge, so a bad split cannot push out what it finds. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. 8 protects a local GPU server and caps a process at about 10 requests/s; for hosted models use peak rps × p95 generation time, e.g. 128. |
 | `HRAG_FAKE_LATENCY__EMBED_MS` / `RERANK_MS` / `GENERATE_MS` | unset | Load tests only: (median, p95) delays for the fake providers, e.g. `[392,449]`. Refused with real providers. |
 | `HRAG_INGEST__API_WORKER` | `true` | Run an ingest worker inside the API process; docker-compose uses a separate `worker` service instead. |

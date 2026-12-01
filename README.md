@@ -45,7 +45,9 @@ that read the whole table, and a Docker setting that broke large index builds
 
 **Answers you can check**
 - **Hybrid retrieval**: dense vectors (pgvector HNSW) and BM25 (ParadeDB `pg_search`), fused
-  with Reciprocal Rank Fusion and reranked by a cross-encoder.
+  with Reciprocal Rank Fusion and reranked by a cross-encoder. Optionally, a question that
+  needs several facts is split into separate searches, so one half of it cannot crowd the
+  other half's passage out of the context.
 - **Strict inline citations** in the form `[doc_id:chunk_id]`, checked against the passages
   the model was shown. Unsupported sentences and invented ids are removed, after one repair
   call asks the model to cite or delete them.
@@ -257,7 +259,8 @@ In order of priority:
    time to first sentence. A self-hosted embedder and cross-encoder would cut it, and the
    reranker is also 90% of the cost.
 5. **Smaller items:** request body limits in the app, key expiry, resumable streams (event
-   ids), `halfvec` for models above 2,000 dimensions, job priorities.
+   ids), `halfvec` for models above 2,000 dimensions, job priorities, and splitting only
+   questions that look multi-part, to spare the rest the split call's 0.7 s.
 
 ## License
 

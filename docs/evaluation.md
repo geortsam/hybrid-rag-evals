@@ -230,7 +230,8 @@ not as a ranking. Haiku's judged groundedness moved from 0.956 (v2.0) to 0.917 h
 samples (see below), so its answers change between recordings. Sources:
 [`evals/baselines/v2/`](../evals/baselines/v2) and
 [`openrouter-calibration.md`](../evals/baselines/v2/openrouter-calibration.md). Everything on
-OpenRouter, across the whole project, cost **$3.59** of credit.
+OpenRouter, across the whole project, cost about **$4.06** of credit, load tests and the
+question-splitting recordings included.
 
 What the numbers show:
 
@@ -282,6 +283,59 @@ What the numbers show:
   unanswerable dev question. Llama answers two test distractors with real but irrelevant facts.
   For example, asked for ingestion throughput per second, it gives the per-*request* batch
   limit. That is the classic hallucination-by-relevance a retrieval gate cannot catch.
+
+### Question splitting
+
+A cross-encoder scores each passage against the whole question, so in a question with two
+parts, the part with the stronger match can push the other part's passage out of the context.
+`generation.decompose_questions` asks the model to list the separate searches a question
+needs; the question and each part are then searched and reranked on their own, and the
+rankings are merged (see [Design](design.md#design-decisions)). Recorded on 2026-12-01 with
+Claude Haiku 5.5 and the same stack. Splitting is off in the published numbers above.
+
+| | Dev, off | Dev, on | Test, off | Test, on |
+|---|---|---|---|---|
+| Questions split | — | 17 of 65 | — | 26 of 91 |
+| Recall@5 / @10 | 0.967 / 0.978 | 0.967 / **0.989** | 0.992 / 1.000 | 0.992 / 1.000 |
+| MRR | 0.941 | 0.939 | 0.964 | 0.967 |
+| Multi-hop recall@10 / fact hit rate | 0.833 / 0.833 | **0.917 / 1.000** | 1.000 / 1.000 | 1.000 / 1.000 |
+| Answer fact hit rate | 0.978 | 0.978 | 1.000 | 1.000 |
+| Groundedness (judge) | 0.975 | 0.972 | 0.917 | 0.925 |
+| Abstention accuracy | 1.000 | 1.000 | 0.989 | 0.989 |
+| Cost per question | $0.0019 | $0.0026 | $0.0018 | $0.0026 |
+
+Dev has 6 answerable multi-hop questions, test has 11.
+
+- **It fixes the failure it was built for.** Without splitting, Haiku answered "My requests
+  fail with ORB-4012. Who can create a replacement token?" with *"The sources do not say
+  which users or roles are allowed to create tokens."* The passage that says so scored 0.063
+  against the whole question and ranked 12th, outside the 8-passage context. Searched on its
+  own, "Which role can create a replacement token?" ranks it first, and the answer now says
+  *"Admins create API tokens [api:c0000]"*. Asked whether an alert can go to an HTTPS endpoint
+  and how to verify deliveries, Haiku used to answer only the second half; it now answers both.
+- **The test split had nothing left to fix.** Haiku already found every fact there, and
+  splitting changed no question's facts, recall or abstention. MRR rose slightly, and judged
+  groundedness moved within the range seen between two recordings of the same setup.
+- **The merged list holds fewer passages from each ranking.** For "Which plan do I need for
+  SAML SSO, and how is that plan priced?" one labelled passage fell out of the top 10; the
+  answer still gave both facts from another passage. One false-premise answer still corrected
+  the premise and cited the right passage, but no longer stated "180 days".
+- **What it costs.** The split call runs before retrieval on every question, including the
+  roughly three in four that come back as a single part: p50 0.74 s, p90 0.86–0.90 s with Haiku
+  through OpenRouter. The extra searches run concurrently, so they add little time, but each
+  one is a rerank call, and reranking is most of the bill: $0.0018 → $0.0026 a question.
+
+So it stays an opt-in: worth turning on where users ask questions that combine facts from
+different documents, as support questions about an error and a permission often do. Reports:
+[`openrouter-haiku-5.5.decompose.md`](../evals/baselines/v2/openrouter-haiku-5.5.decompose.md)
+(test), [`.dev.md`](../evals/baselines/v2/openrouter-haiku-5.5.dev.md) and
+[`.decompose-dev.md`](../evals/baselines/v2/openrouter-haiku-5.5.decompose-dev.md). They
+replay from the cassette:
+
+```bash
+hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/openrouter-haiku-5.5.yaml \
+  --split dev --set generation.decompose_questions=true
+```
 
 ### Earlier findings (golden v1, still in effect)
 
