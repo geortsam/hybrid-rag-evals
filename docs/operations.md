@@ -73,6 +73,8 @@ that matter most:
 | `HRAG_AUTH__ENABLED` | `false` | `true` requires an API key on every `/v1` route (docker-compose sets it). |
 | `HRAG_AUTH__REQUESTS_PER_MINUTE` / `BURST` | 60 / 20 | Per-key token bucket, per API replica. A key can override the rate. |
 | `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. |
+| `HRAG_UI__ENABLED` | `true` | Serve [the web page](api.md#the-web-page) at `/` and its files under `/ui`. `false` leaves the API only. |
+| `HRAG_UI__TITLE` / `EXAMPLE_QUESTIONS` | `Hybrid RAG` / `[]` | The page's name, and up to 8 questions offered on the empty page, as a JSON list. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
 | `HRAG_CHUNKING__TOKENIZER` | `cl100k_base` | `regex` is exact and offline. tiktoken downloads its BPE file on first use, so bake it into images via `TIKTOKEN_CACHE_DIR`. |
 
@@ -250,6 +252,9 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
   the logs only (tested).
 - Provider keys are read from the environment as secrets and never logged; `.env` is
   gitignored.
+- The web page keeps an API key for the browser tab unless the user asks to remember it,
+  sends it only to its own server, and runs under a Content-Security-Policy that allows no
+  inline or third-party code ([the web page](api.md#the-web-page)).
 
 **Not covered here; deploy or build these:**
 - TLS: terminate it at the proxy or ingress.

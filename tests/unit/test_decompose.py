@@ -248,4 +248,7 @@ async def test_the_api_reports_the_parts() -> None:
         body = (await client.post("/v1/query", json={"question": QUESTION})).json()
         stream = (await client.post("/v1/query/stream", json={"question": QUESTION})).text
     assert body["subqueries"] == [QUESTION, *PARTS]
+    found_by = {source["subquery"] for source in body["sources"]}
+    assert found_by <= set(range(len(body["subqueries"])))
+    assert found_by - {0}, "some passages came from the parts' own searches"
     assert '"subqueries": ' not in stream and '"subqueries":[' in stream.replace(" ", "")

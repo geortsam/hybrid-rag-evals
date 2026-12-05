@@ -7,6 +7,15 @@ and an evaluation harness that measures whether it does. Every sentence of an an
 the passage it came from, every citation is checked against the passages the model was
 actually shown, and when the evidence is not there the system says so instead of guessing.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-night.webp">
+  <img src="docs/images/ui-light.webp" alt="The web page answering a two-part question about an expired API token. Each sentence carries numbered citation marks; the second sentence is highlighted, and a line runs from it to the passage it cites in the list on the right, which shows which of the question's parts found each passage.">
+</picture>
+
+*The page the API serves at `/`, answering with real models. Pointing at a sentence draws
+a line to each passage it cites. It has a light and a night theme; GitHub shows the one that
+matches yours.*
+
 ## Results at a glance
 
 A 156-question golden set built around the ways RAG fails: superseded documents, exceptions,
@@ -57,6 +66,9 @@ that read the whole table, and a Docker setting that broke large index builds
   while everything stays searchable.
 - **Streaming** over server-sent events, one *verified* sentence at a time, so a client never
   shows text it has to take back.
+- **A web page** at `/` that streams answers, ties each sentence to its passages, explains
+  every abstention, and shows each stage's time and cost. Light and night themes, no build
+  step, no third-party code, and a strict Content-Security-Policy.
 
 **Evidence that it works**
 - **An evaluation harness**: Recall@k, MRR, judged and lexical groundedness, citation
@@ -78,7 +90,7 @@ that read the whole table, and a Docker setting that broke large index builds
 - **Pluggable models**: any OpenAI-compatible endpoint (Ollama, vLLM, TGI, LiteLLM, OpenAI),
   the Anthropic API, local or HTTP cross-encoders, and deterministic offline fakes.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 484 tests (438 offline in about 12 s,
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 510 tests (464 offline in about 13 s,
 plus 46 against a real Postgres).
 
 ## Quickstart
@@ -88,11 +100,12 @@ plus 46 against a real Postgres).
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 438 tests, offline, ~12 s
+pytest                                              # 464 tests, offline, ~13 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
-Serve the API on deterministic fakes with the demo corpus loaded, and ask it something:
+Serve the API on deterministic fakes with the demo corpus loaded, then open
+<http://localhost:8000> and ask it something, or ask from a second terminal:
 
 ```bash
 export HRAG_EMBEDDING__KIND=fake HRAG_EMBEDDING__DIMENSIONS=256 HRAG_RERANKER__KIND=fake \
@@ -155,6 +168,7 @@ flowchart LR
         R1["POST /v1/ingest<br/>(202 + job)"]
         R2["POST /v1/query<br/>(+ /stream: SSE)"]
         R3["POST /v1/retrieve"]
+        UI["GET /<br/>web page (ui/)"]
     end
 
     subgraph ING["ingestion/"]
@@ -181,7 +195,7 @@ flowchart LR
         MEM[("in-memory<br/>exact cosine + BM25")]
     end
 
-    MW --> R1 & R2 & R3
+    MW --> R1 & R2 & R3 & UI
     R1 --> JQ[("ingest_jobs<br/>queue")] --> WK["worker(s)<br/>SKIP LOCKED · lease"] --> ING --> STORE
     R2 --> RET
     R3 --> RET
@@ -207,7 +221,7 @@ How a query flows, the repository layout and the design decisions behind it are 
 
 | Page | What is there |
 |---|---|
-| [API](docs/api.md) | Endpoints, responses and errors, streaming, how answers are verified and when the system abstains, authentication. |
+| [API](docs/api.md) | Endpoints, responses and errors, streaming, how answers are verified and when the system abstains, authentication, the web page. |
 | [Operations](docs/operations.md) | Deployment, configuration, ingestion jobs, switching embedding models, logs and alerts, the security model. |
 | [Evaluation](docs/evaluation.md) | The harness, golden sets, metrics, the judge and how far to trust it, cassettes, full benchmark results and findings. |
 | [Performance](docs/performance.md) | Load-test results, what limited throughput and how each limit was removed, real-model latency, sizing a deployment. |

@@ -16,6 +16,7 @@ from hybrid_rag.api.container import Container
 from hybrid_rag.api.errors import register_error_handlers
 from hybrid_rag.api.middleware import RequestContextMiddleware
 from hybrid_rag.api.routes import documents, health, jobs, query
+from hybrid_rag.api.routes.ui import mount_ui
 from hybrid_rag.config import Settings
 from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.observability.logging import configure_logging, get_logger
@@ -86,4 +87,6 @@ def create_app(
     app.include_router(documents.router)
     app.include_router(query.router)
     app.include_router(jobs.router)
+    if settings.ui.enabled:
+        mount_ui(app, settings)
     return app

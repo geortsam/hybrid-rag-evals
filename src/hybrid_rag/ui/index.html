@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}}</title>
+  <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/app.css">
+  <!--ui-config-->
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#question">Skip to the question</a>
+
+  <header class="bar">
+    <a class="brand" href="/" aria-label="{{title}}, start over">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M11 6H6v20h5" />
+        <path d="M21 6h5v20h-5" />
+        <rect class="brand-dot" x="12.5" y="13" width="7" height="6" rx="1.2" />
+      </svg>
+      <span class="brand-name">{{title}}</span>
+    </a>
+    <p class="status" id="status" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span id="status-text">Checking the index</span>
+    </p>
+    <nav class="tools" aria-label="Tools">
+      <a class="tool" href="/docs">API reference</a>
+      <button class="tool" id="key-button" type="button" hidden>API key</button>
+      <button class="tool tool-icon" id="theme-toggle" type="button" aria-label="Switch to night mode">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
+      </button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="ask" aria-labelledby="ask-title">
+      <h1 id="ask-title">Ask the documents</h1>
+      <p class="lede">Answers come only from the indexed documents. Every sentence links to
+        the passage it came from, and when the documents don't cover a question, you're told
+        so instead of getting a guess.</p>
+
+      <form class="composer" id="ask-form" novalidate>
+        <label class="visually-hidden" for="question">Your question</label>
+        <textarea id="question" name="question" rows="2" maxlength="4000" autocomplete="off"
+          spellcheck="true" placeholder="Type a question, then press Enter"></textarea>
+        <div class="composer-foot">
+          <div class="options">
+            <label class="check"><input type="checkbox" id="opt-stream" checked><span>Stream the answer</span></label>
+            <label class="check"><input type="checkbox" id="opt-community"><span>Include community pages</span></label>
+          </div>
+          <button class="primary" id="ask-button" type="submit">Ask</button>
+        </div>
+        <div class="progress" id="progress" aria-hidden="true"></div>
+      </form>
+
+      <div class="examples" id="examples" hidden>
+        <p class="examples-intro">Or try one of these:</p>
+        <ul id="example-list"></ul>
+      </div>
+    </section>
+
+    <section class="result" id="result" hidden aria-labelledby="asked">
+      <div class="answer-col">
+        <h2 class="asked" id="asked"></h2>
+        <p class="phase" id="phase" aria-live="polite"></p>
+        <div class="answer" id="answer"></div>
+        <div class="abstention" id="abstention" hidden></div>
+        <div class="failure" id="failure" role="alert" hidden></div>
+        <dl class="checks" id="checks" hidden></dl>
+        <details class="trace" id="trace" hidden>
+          <summary>How this answer was made</summary>
+          <ol class="stages" id="stages"></ol>
+          <p class="trace-foot" id="trace-foot"></p>
+        </details>
+      </div>
+      <svg class="threads" id="threads" aria-hidden="true"></svg>
+      <aside class="sources-col" aria-labelledby="sources-title">
+        <h2 class="sources-title" id="sources-title">Passages shown to the model</h2>
+        <div class="searches" id="searches" hidden>
+          <p>The question was searched in parts:</p>
+          <ol id="search-list"></ol>
+        </div>
+        <ol class="sources" id="sources"></ol>
+        <p class="sources-empty" id="sources-empty" hidden>No passage matched this question.</p>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Answers are written by a language model from the passages shown beside them. Check the
+      passages before acting on anything important.</p>
+    <p class="foot-version" id="foot-version"></p>
+  </footer>
+
+  <dialog class="key-dialog" id="key-dialog" aria-labelledby="key-title">
+    <form method="dialog" id="key-form">
+      <h2 id="key-title">API key</h2>
+      <p class="key-why" id="key-why">This server asks for an API key with the <code>query</code> scope.</p>
+      <label class="field">
+        <span>Key</span>
+        <input type="password" id="key-input" autocomplete="off" spellcheck="false" placeholder="hrag_…">
+      </label>
+      <label class="check"><input type="checkbox" id="key-remember"><span>Remember on this device</span></label>
+      <p class="key-note">Without this, the key is forgotten when you close the tab. It is only
+        ever sent to this server.</p>
+      <div class="key-actions">
+        <button class="quiet" type="button" id="key-forget">Forget key</button>
+        <button class="quiet" type="button" id="key-cancel">Cancel</button>
+        <button class="primary" type="submit" id="key-save">Save key</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

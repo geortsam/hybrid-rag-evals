@@ -1,7 +1,8 @@
 # API
 
 Endpoints, responses and errors; streaming; how answers are verified and when the system
-abstains; authentication. Running the service is covered in [operations](operations.md).
+abstains; authentication; the web page. Running the service is covered in
+[operations](operations.md).
 
 ## Endpoints and responses
 
@@ -13,6 +14,7 @@ abstains; authentication. Running the service is covered in [operations](operati
 | `POST /v1/query/stream` | The same answer as server-sent events, one verified sentence at a time. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
 | `GET` / `DELETE /v1/documents/{doc_id}` | Inspect or remove a document and all of its chunks. |
+| `GET /` | [The web page](#the-web-page) for asking questions. Loading it needs no key. |
 | `GET /healthz`, `GET /readyz` | Liveness, and readiness: the store answers and this replica can embed for the active embedding space. No key needed. |
 
 ```bash
@@ -43,7 +45,9 @@ groundedness.
 
 The full response also carries:
 
-- `sources`: the passages shown to the model, each with a `cited` flag and its `trust` tier;
+- `sources`: the passages shown to the model, each with a `cited` flag, its `trust` tier
+  and, when the question was split, `subquery`: the index in `subqueries` of the search that
+  found it;
 - `retrieval_confidence` and `degraded`: components skipped for this query;
 - `subqueries`: the searches run when the question was split into parts
   (`HRAG_GENERATION__DECOMPOSE_QUESTIONS`), the question itself first; empty when it was
@@ -186,3 +190,43 @@ in `keys list`. Only a SHA-256 of the key is stored, and keys are compared in co
 Each key has a token bucket: `HRAG_AUTH__REQUESTS_PER_MINUTE` (default 60), which a key can
 override, with bursts of up to `HRAG_AUTH__BURST` (default 20). Successful responses carry
 `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+
+## The web page
+
+`GET /` serves a page for asking questions, built on the endpoints above. It is plain HTML,
+CSS and JavaScript in `src/hybrid_rag/ui/`: no build step, and no third-party code or fonts.
+
+- **Answers as they stream.** Sentences appear as `/v1/query/stream` releases them, each
+  with a numbered mark per citation. Pointing at a sentence, or tabbing to one of its marks,
+  highlights the passages it cites and draws a line to each; pointing at a passage does the
+  reverse. A mark scrolls to its passage. Stop, or Escape, cancels the request, which also
+  stops the model.
+- **Why, not just what.** An abstention says in plain words which of the four reasons applied.
+  Under an answer: the best passage's relevance against the threshold, what the citation
+  check removed, and, folded away, each stage's time and each model's tokens and cost.
+- **The passages shown to the model**, in the order it saw them, with the cited ones marked.
+  When the question was searched in parts, the parts are listed and each passage says which
+  search found it.
+- **Links to a question.** After asking, the address becomes `/#q=<question>`, and opening
+  it asks again. Browsers do not send the fragment to the server, so questions stay out of
+  access logs.
+- **Keys.** With auth on, the page asks for a key with the `query` scope and keeps it for the
+  tab (`sessionStorage`), or on the device if "Remember" is ticked. A 401 asks again and
+  retries the question. The key is sent only to this server, in the `Authorization` header.
+- **Light and night themes.** The page follows the system setting; the switch in the header
+  overrides it, and the choice is remembered.
+
+The page and its files are sent with a strict policy, so injected markup could not run:
+
+```text
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
+  img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none';
+  frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+```
+
+There is no inline script or style, and the client inserts text from the server as text,
+never as HTML; tests check both. `HRAG_UI__ENABLED=false` turns the page off,
+`HRAG_UI__TITLE` names it, and `HRAG_UI__EXAMPLE_QUESTIONS` offers questions on the empty
+page ([configuration](operations.md#configuration)).

@@ -178,6 +178,22 @@ class IngestSettings(_Section):
     retry_max_s: Annotated[float, Field(gt=0.0)] = 300.0
 
 
+class UiSettings(_Section):
+    """The browser UI served at ``/``: ask questions and see each sentence's source."""
+
+    enabled: bool = Field(
+        default=True, description="Serve the UI at / and its files under /ui. Off: API only."
+    )
+    title: Annotated[str, Field(min_length=1, max_length=60)] = Field(
+        default="Hybrid RAG", description="Shown in the header and the browser tab."
+    )
+    example_questions: Annotated[tuple[str, ...], Field(max_length=8)] = Field(
+        default=(),
+        description="Questions offered on the empty page, as a JSON list. Pick ones your "
+        "documents answer, and one they do not, to show an abstention.",
+    )
+
+
 class SpacesSettings(_Section):
     """Embedding spaces: switching embedding models without downtime (`hybrid-rag embeddings`)."""
 
@@ -297,3 +313,4 @@ class Settings(BaseSettings):
     chunking: ChunkingConfig = ChunkingConfig()
     auth: AuthSettings = AuthSettings()
     ingest: IngestSettings = IngestSettings()
+    ui: UiSettings = UiSettings()
