@@ -115,6 +115,11 @@ class SourceSnippet(ApiModel):
     rerank_score: float | None
     trust: Trust = Field(description="community sources are unverified; label them in UIs.")
     cited: bool
+    subquery: int | None = Field(
+        default=None,
+        description="When the question was split: which entry of `subqueries` found this "
+        "passage (0 is the whole question).",
+    )
 
     @classmethod
     def from_scored(cls, c: ScoredChunk, cited_keys: frozenset[str]) -> "SourceSnippet":
@@ -129,6 +134,7 @@ class SourceSnippet(ApiModel):
             trust="community" if c.chunk.metadata.get(TRUST_KEY) == "community" else "official",
             rerank_score=c.rerank_score,
             cited=c.chunk.key in cited_keys,
+            subquery=c.subquery,
         )
 
 

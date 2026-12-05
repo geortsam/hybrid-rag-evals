@@ -66,6 +66,7 @@ src/hybrid_rag/
 ├── providers/               embedding / rerank / chat (and streaming) protocols + OpenAI-compat, Anthropic, cross-encoder
 ├── observability/           structlog JSON logging · per-stage timing · provider-reported or table cost
 ├── api/                     app factory · DI container · middleware · auth · error mapping · routes
+├── ui/                      the web page: HTML template · CSS · JavaScript, served by the API at /
 ├── auth/                    API keys (hashed) · key stores · per-key token-bucket limiter
 ├── bench/                   load testing: open-loop generator with a budget guard · synthetic corpus seeder
 ├── jobs/                    ingest job queue (memory · Postgres SKIP LOCKED) · worker with leases and retries
@@ -126,6 +127,13 @@ tests/                       unit/ · contract/ (shared store behaviour) · inte
   sentence only once the next has begun costs about one sentence of latency and keeps the
   streamed answer identical to the plain one. Repairs, which need the full answer, run
   after the stream and arrive as a single revision.
+- **A web page without a build step.** The page is an HTML template and a few static files
+  that the API serves itself, so it ships, versions and deploys with the service and needs
+  no Node toolchain. Plain DOM code keeps it small enough to review, and allows a strict
+  Content-Security-Policy: no inline code and nothing from other origins, so even injected
+  markup could not run. Server text is only ever inserted as text. Questions are shared in
+  the URL fragment (`#q=`), which browsers never send, because access logs by default hold
+  only a question's hash.
 - **Fast hashes for API keys.** Keys carry 256 random bits, so there is nothing to
   brute-force and a slow password hash would only add latency to every request. Only a
   SHA-256 is stored, and the 8-character prefix makes lookup a single indexed read.
@@ -161,6 +169,7 @@ mypy src tests && ruff check src tests && ruff format --check src tests
 | Load testing | Simulated latency matches its median and p95 (20,000 samples); delays wrap only fake providers; a delayed stream spreads generation time; Poisson arrivals at the requested rate; the budget guard counts in-flight requests at the worst price; full runs against the app for `/v1/query` and `/v1/query/stream` with stage timings and first-sentence times; errors counted by status and stopping the run; the budget stopping it before the cap; the seeder's one chunk per section, and `bench seed` on Postgres rebuilding the index. Postgres: BM25 queries use pg_search's Top-K scan (and the old ordering does not); searches run without parallel workers unless configured; the planner uses each space's HNSW index at 3,000 chunks. |
 | Auth | Key format, hashing and constant-time match; scopes per route, with `admin` implying all; 401 for missing, malformed, unknown, tampered and revoked keys; 403 for a missing scope; 429 with `Retry-After` and per-key buckets that refill; `X-API-Key` alternative; logs name the key but never contain it; last use recorded at most once a minute; Postgres key table, check constraints, and the `keys` CLI. |
 | Trust tiers | Default exclusion in the store query and per-request opt-in; reserved `trust` metadata; front matter; fingerprints of official documents unchanged across the upgrade; migration `0002` tags existing Postgres rows so the indexed filter finds them; API labels each source; `/v1/retrieve` stays unfiltered; a trust filter without the opt-in is a 422. |
+| Web page | The page carries its settings, escaped so a title or example containing `</script>` cannot break out; strict headers on the page and its files; turning it off; served without a key and kept out of the OpenAPI schema; every element the script looks up exists in the page; no inline script, style or event handlers; no HTML sinks (`innerHTML`, `insertAdjacentHTML`, `document.write`, `eval`); no URLs to other sites. Its behaviour (streaming, abstentions, auth prompts, both themes, narrow screens) was checked by hand in a browser. |
 | Judge | The judge sees the question and "Title > Section" passages; unparseable verdicts fall back to the raw-text lexical score; the judge inherits the generator's key unless it has its own; `judge-check` scoring, including an always-"supported" judge (accuracy 0.467, recall 0). |
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs lint, types and tests on
