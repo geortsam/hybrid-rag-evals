@@ -7,6 +7,12 @@ and an evaluation harness that measures whether it does. Every sentence of an an
 the passage it came from, every citation is checked against the passages the model was
 actually shown, and when the evidence is not there the system says so instead of guessing.
 
+**Try it: [hybrid-rag-evals.vercel.app](https://hybrid-rag-evals.vercel.app)**. The live
+demo answers questions about Orbitra, a fictional SaaS product, from its 32 documents, using
+real models. Anyone can ask up to 10 questions a minute. The first question after a quiet
+spell takes about 10 s while the server loads the documents
+([how it is deployed](docs/operations.md#public-demo-on-vercel)).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-night.webp">
   <img src="docs/images/ui-light.webp" alt="The web page answering a two-part question about an expired API token. Each sentence carries numbered citation marks; the second sentence is highlighted, and a line runs from it to the passage it cites in the list on the right, which shows which of the question's parts found each passage.">
