@@ -10,7 +10,8 @@ actually shown, and when the evidence is not there the system says so instead of
 **Try it: [hybrid-rag-evals.vercel.app](https://hybrid-rag-evals.vercel.app)**. The live
 demo answers questions about Orbitra, a fictional SaaS product, from its 32 documents, using
 real models. Anyone can ask up to 10 questions a minute. The first question after a quiet
-spell takes about 10 s while the server loads the documents
+spell takes about 10 s while the server loads the documents. Questions are not logged, and
+the address of an answer (`/#q=…`) can be shared to ask it again
 ([how it is deployed](docs/operations.md#public-demo-on-vercel)).
 
 <picture>
@@ -73,8 +74,9 @@ that read the whole table, and a Docker setting that broke large index builds
 - **Streaming** over server-sent events, one *verified* sentence at a time, so a client never
   shows text it has to take back.
 - **A web page** at `/` that streams answers, ties each sentence to its passages, explains
-  every abstention, and shows each stage's time and cost. Light and night themes, no build
-  step, no third-party code, and a strict Content-Security-Policy.
+  every abstention, and shows each stage's time and cost. When a question was searched in
+  parts, each passage shows which part found it. Light and night themes, shareable links, no
+  build step, no third-party code, and a strict Content-Security-Policy.
 
 **Evidence that it works**
 - **An evaluation harness**: Recall@k, MRR, judged and lexical groundedness, citation
@@ -88,7 +90,9 @@ that read the whole table, and a Docker setting that broke large index builds
 **Production plumbing**
 - **Background ingestion** on a Postgres job queue (`FOR UPDATE SKIP LOCKED`): leases,
   retries with backoff, a dead-letter list, any number of workers.
-- **API keys** with scopes, hashed at rest, and per-key rate limits.
+- **API keys** with scopes, hashed at rest, and per-key rate limits. For a public demo,
+  anyone can be allowed to ask, limited per visitor, while changing documents still needs a
+  key.
 - **Zero-downtime embedding model switches**, with a smoke test before the switch and instant
   rollback.
 - **Structured JSON telemetry**: per-stage latency, tokens and cost per model, abstention
@@ -165,6 +169,22 @@ and `HRAG_LLM__API_KEY`, and the same for `HRAG_EMBEDDING__*`. For Anthropic, se
 > `hybrid-rag serve` and every CLI command start a selector loop for you. Plain
 > `uvicorn ... --factory` is fine on Linux and in Docker.
 
+### 4. Public demo on Vercel
+
+The live demo is this repository deployed as is: [`vercel_app.py`](vercel_app.py) is the
+entrypoint, and [`vercel.json`](vercel.json) and [`.vercelignore`](.vercelignore) configure
+the function. To run your own:
+
+1. Import the repository in Vercel; it detects FastAPI.
+2. Add one environment variable, `OPENROUTER_API_KEY`. Use a key of its own with a credit
+   limit set on OpenRouter: that limit is what caps spending.
+3. Deploy. Every push to `main` deploys again.
+
+Each instance loads the Orbitra v2 corpus into the in-memory store at startup and answers
+with the benchmark's Haiku setup. Anyone may ask, 10 questions a minute per visitor; no API
+key is configured, so nobody can add or delete documents. Any `HRAG_*` variable set in the
+project overrides the entrypoint's defaults ([Operations](docs/operations.md#public-demo-on-vercel)).
+
 ## Architecture
 
 ```mermaid
@@ -228,7 +248,7 @@ How a query flows, the repository layout and the design decisions behind it are 
 | Page | What is there |
 |---|---|
 | [API](docs/api.md) | Endpoints, responses and errors, streaming, how answers are verified and when the system abstains, authentication, the web page. |
-| [Operations](docs/operations.md) | Deployment, configuration, ingestion jobs, switching embedding models, logs and alerts, the security model. |
+| [Operations](docs/operations.md) | Deployment, the public demo on Vercel, configuration, ingestion jobs, switching embedding models, logs and alerts, the security model. |
 | [Evaluation](docs/evaluation.md) | The harness, golden sets, metrics, the judge and how far to trust it, cassettes, full benchmark results and findings. |
 | [Performance](docs/performance.md) | Load-test results, what limited throughput and how each limit was removed, real-model latency, sizing a deployment. |
 | [Design](docs/design.md) | How a query flows, repository layout, design decisions, testing. |
@@ -239,6 +259,13 @@ How a query flows, the repository layout and the design decisions behind it are 
   rate; a shared limiter (Redis, Postgres) fits behind the `RateLimiter` protocol. Keys do
   not expire on their own (revoke and recreate to rotate them), and there is no per-tenant
   data isolation: every key with `query` sees every official document.
+- Each question stands alone: there is no conversation memory, so a follow-up has to name
+  its subject again.
+- The Vercel demo keeps its index in memory, so every new instance embeds the 32 documents
+  again before its first answer (about 10 s). Its per-visitor limit is kept per instance,
+  so the credit limit on the OpenRouter key is the real cap on spending.
+- The web page's server side is tested, but its behaviour in the browser (streaming,
+  highlighting, themes, narrow screens) was checked by hand; there are no browser tests.
 - Streams cannot be resumed: there are no event ids or `Last-Event-ID`, so a dropped
   connection means asking again. A citation repair replaces the streamed answer in one
   `revised` event rather than sentence by sentence. The eval harness measures the plain
@@ -271,7 +298,7 @@ In order of priority:
 1. **Tenant isolation.** Tie a tenant, or document ACLs, to each API key and filter in the
    store query, the way trust tiers already do.
 2. **A shared rate limiter** (Postgres or Redis) behind the existing `RateLimiter` protocol,
-   so limits hold across replicas.
+   so limits hold across replicas, and the public demo's per-visitor limit across instances.
 3. **Independent labels.** A second annotator for the golden sets, and judge-check claims
    taken from real answers, where the judge's disagreements live.
 4. **Cut the network time in front of generation.** Query embedding and reranking take about
@@ -279,8 +306,9 @@ In order of priority:
    time to first sentence. A self-hosted embedder and cross-encoder would cut it, and the
    reranker is also 90% of the cost.
 5. **Smaller items:** request body limits in the app, key expiry, resumable streams (event
-   ids), `halfvec` for models above 2,000 dimensions, job priorities, and splitting only
-   questions that look multi-part, to spare the rest the split call's 0.7 s.
+   ids), `halfvec` for models above 2,000 dimensions, job priorities, splitting only
+   questions that look multi-part, to spare the rest the split call's 0.7 s, and browser
+   tests for the web page.
 
 ## License
 
