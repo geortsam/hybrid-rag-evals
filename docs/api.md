@@ -191,6 +191,13 @@ Each key has a token bucket: `HRAG_AUTH__REQUESTS_PER_MINUTE` (default 60), whic
 override, with bursts of up to `HRAG_AUTH__BURST` (default 20). Successful responses carry
 `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 
+**Questions without a key.** For a public demo, `HRAG_AUTH__PUBLIC_QUERY=true` lets requests
+without a key use the `query` routes, each client address limited to
+`HRAG_AUTH__PUBLIC_REQUESTS_PER_MINUTE` (default 10). Ingest and delete still need a key. A
+request that presents a key, even an invalid one, is checked as a key. Behind a proxy, set
+`HRAG_AUTH__CLIENT_IP_HEADER` to the header it puts the caller's address in, but only if the
+proxy overwrites that header, or callers can choose their own limit.
+
 ## The web page
 
 `GET /` serves a page for asking questions, built on the endpoints above. It is plain HTML,
@@ -210,8 +217,9 @@ CSS and JavaScript in `src/hybrid_rag/ui/`: no build step, and no third-party co
 - **Links to a question.** After asking, the address becomes `/#q=<question>`, and opening
   it asks again. Browsers do not send the fragment to the server, so questions stay out of
   access logs.
-- **Keys.** With auth on, the page asks for a key with the `query` scope and keeps it for the
-  tab (`sessionStorage`), or on the device if "Remember" is ticked. A 401 asks again and
+- **Keys.** With auth on, and questions not open to everyone, the page asks for a key with
+  the `query` scope and keeps it for the tab (`sessionStorage`), or on the device if
+  "Remember" is ticked. A 401 asks again and
   retries the question. The key is sent only to this server, in the `Authorization` header.
 - **Light and night themes.** The page follows the system setting; the switch in the header
   overrides it, and the choice is remembered.

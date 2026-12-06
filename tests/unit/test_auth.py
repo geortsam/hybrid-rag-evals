@@ -72,6 +72,37 @@ async def test_slow_keys_get_a_smaller_burst_and_longer_wait() -> None:
         TokenBucketLimiter(burst=0)
 
 
+async def test_full_buckets_are_dropped_when_there_are_too_many() -> None:
+    clock = Clock()
+    limiter = TokenBucketLimiter(burst=5, clock=clock, max_buckets=3)
+    for caller in ("a", "b", "c", "d"):
+        await limiter.check(caller, per_minute=60)
+    assert limiter.tracked == 4  # none had refilled, so none could go
+    clock.t += 1.0  # one token per second: every bucket is full again
+    for _ in range(5):
+        await limiter.check("a", per_minute=60)  # a empties its bucket
+    await limiter.check("e", per_minute=60)
+    assert limiter.tracked == 2  # the full buckets went; a's did not
+    assert not (await limiter.check("a", per_minute=60)).allowed  # so a is still limited
+
+
+def test_the_caller_address_comes_from_a_trusted_header_only() -> None:
+    from starlette.requests import Request
+
+    from hybrid_rag.api.security import client_address
+
+    def request(headers: dict[str, str]) -> Request:
+        raw = [(k.encode(), v.encode()) for k, v in headers.items()]
+        return Request({"type": "http", "headers": raw, "client": ("192.0.2.5", 4000)})
+
+    spoofed = request({"x-real-ip": "203.0.113.1"})
+    assert client_address(spoofed, None) == "192.0.2.5"  # no header trusted: the socket
+    assert client_address(spoofed, "x-real-ip") == "203.0.113.1"
+    listed = request({"x-forwarded-for": " 203.0.113.9 , 10.0.0.1"})
+    assert client_address(listed, "x-forwarded-for") == "203.0.113.9"
+    assert client_address(request({}), "x-real-ip") == "192.0.2.5"  # header missing
+
+
 async def test_memory_key_store_lifecycle() -> None:
     a, b = generate_key("a", ("query",)).record, generate_key("b", ("ingest",)).record
     store = InMemoryKeyStore([a])

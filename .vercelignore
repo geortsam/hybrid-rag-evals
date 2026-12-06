@@ -1,0 +1,11 @@
+# The demo needs the package, its config and one corpus; the rest stays out of the function.
+/.github
+/docs
+/tests
+/migrations
+/evals/*
+!/evals/corpus
+/evals/corpus/*
+!/evals/corpus/orbitra_v2
+/docker-compose*.yml
+/Dockerfile

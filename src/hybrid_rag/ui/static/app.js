@@ -482,9 +482,10 @@
       showFailure("This key can't ask questions", "It needs the query scope. Ask for a key that has it.");
     } else if (status === 429) {
       const wait = res.headers.get("retry-after");
+      const who = apiKey() ? "this key" : "now";
       showFailure(
-        "Too many questions for this key",
-        wait ? `The key's rate limit is used up. Try again in ${wait} s.` : "The key's rate limit is used up. Try again shortly."
+        `Too many questions for ${who}`,
+        wait ? `The rate limit is used up. Try again in ${wait} s.` : "The rate limit is used up. Try again shortly."
       );
     } else if (status === 422) {
       showFailure("The question wasn't accepted", detail || "Check its length and try again.");

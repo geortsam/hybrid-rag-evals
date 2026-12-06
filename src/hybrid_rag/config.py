@@ -272,6 +272,22 @@ class AuthSettings(_Section):
     burst: Annotated[int, Field(ge=1)] = Field(
         default=20, description="Requests a key may make back to back before being limited."
     )
+    public_query: bool = Field(
+        default=False,
+        description="With auth on, let callers without a key use the query routes (asking, "
+        "retrieval, reading a document), each client address limited to "
+        "public_requests_per_minute. Ingesting and deleting still need a key. For public demos.",
+    )
+    public_requests_per_minute: Annotated[int, Field(ge=1)] = Field(
+        default=10, description="Rate per client address for callers without a key."
+    )
+    client_ip_header: str | None = Field(
+        default=None,
+        description="Request header holding the caller's address, set by the proxy in front "
+        "(on Vercel: x-real-ip); the first entry of a list is used. Unset: the connection's "
+        "address. Set it only behind a proxy that overwrites the header, or callers can pick "
+        "their own address and so their own limit.",
+    )
 
 
 class Settings(BaseSettings):

@@ -16,9 +16,13 @@ STATIC_FILES = sorted(p for p in (UI_DIR / "static").iterdir() if p.is_file())
 CONFIG_BLOCK = re.compile(r'<script id="ui-config" type="application/json">(.*?)</script>', re.S)
 
 
-def _settings(auth: bool = True, **ui: object) -> Settings:
+def _settings(auth: bool = True, public: bool = False, **ui: object) -> Settings:
     return Settings.model_validate(
-        {"ui": ui, "auth": {"enabled": auth}, "abstention": {"min_rerank_score": 0.2}}
+        {
+            "ui": ui,
+            "auth": {"enabled": auth, "public_query": public},
+            "abstention": {"min_rerank_score": 0.2},
+        }
     )
 
 
@@ -47,6 +51,8 @@ async def test_the_page_carries_this_server_s_settings() -> None:
     assert config["example_questions"] == examples
     assert config["min_rerank_score"] == 0.2
     assert config["include_community_default"] is False
+    [open_page] = await _get(_settings(public=True), "/")
+    assert _config(open_page.text)["auth_required"] is False  # anyone may ask: no key prompt
 
 
 async def test_the_page_and_its_files_carry_strict_headers() -> None:

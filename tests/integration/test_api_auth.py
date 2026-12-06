@@ -215,3 +215,85 @@ async def test_streaming_queries_need_the_query_scope_and_count_against_the_limi
         await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.slow))
     limited = await client.post("/v1/query/stream", json=QUESTION, headers=bearer(keys.slow))
     assert limited.status_code == 429 and "retry-after" in limited.headers
+
+
+# ------------------------------------------------------------------ public questions ---
+
+
+@pytest.fixture
+async def public() -> AsyncIterator[tuple[httpx.AsyncClient, str, Clock]]:
+    """Auth on, questions open to callers without a key: 3 per minute per address."""
+    admin = generate_key("admin", ("admin",))
+    clock = Clock()
+    settings = Settings.model_validate(
+        {
+            "embedding": {"kind": "fake", "dimensions": DIMS},
+            "chunking": {"max_tokens": 64, "overlap_tokens": 8, "tokenizer": "regex"},
+            "auth": {
+                "enabled": True,
+                "requests_per_minute": 600,
+                "burst": 50,
+                "public_query": True,
+                "public_requests_per_minute": 3,
+                "client_ip_header": "x-real-ip",
+            },
+        }
+    )
+    container = Container.assemble(
+        settings,
+        store=InMemoryChunkStore(),
+        embedder=HashingEmbedder(DIMS),
+        reranker=OverlapReranker(),
+        llm=ExtractiveLLM(),
+        pricing=PriceTable.load(PRICING_FILE),
+        keys=InMemoryKeyStore([admin.record]),
+        limiter=TokenBucketLimiter(burst=50, clock=clock),
+    )
+    transport = httpx.ASGITransport(app=create_app(container=container))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r = await client.post("/v1/ingest?wait=true", json=DOCS, headers=bearer(admin.key))
+        assert r.status_code == 200, r.text
+        yield client, admin.key, clock
+
+
+def at(address: str) -> dict[str, str]:
+    return {"x-real-ip": address}
+
+
+async def test_anyone_can_ask_within_a_limit_per_address(
+    public: tuple[httpx.AsyncClient, str, Clock],
+) -> None:
+    client, _, clock = public
+    with capture_logs() as events:
+        first = await client.post("/v1/query", json=QUESTION, headers=at("203.0.113.1"))
+    assert first.status_code == 200 and first.json()["answer"]["citations"]
+    assert first.headers["x-ratelimit-limit"] == "3"
+    assert {e["api_key"] for e in events if e["event"] == "http.request"} == {"public"}
+    stream = await client.post("/v1/query/stream", json=QUESTION, headers=at("203.0.113.1"))
+    assert stream.status_code == 200  # streaming counts against the same limit
+    retrieve = await client.post("/v1/retrieve", json=QUESTION, headers=at("203.0.113.1"))
+    assert retrieve.status_code == 200
+    limited = await client.post("/v1/query", json=QUESTION, headers=at("203.0.113.1"))
+    assert limited.status_code == 429 and limited.headers["retry-after"] == "20"
+    # Each address has its own limit; behind a proxy list, the first entry is the caller.
+    other = await client.post("/v1/query", json=QUESTION, headers=at("198.51.100.7, 10.0.0.1"))
+    assert other.status_code == 200
+    clock.t += 20.0
+    again = await client.post("/v1/query", json=QUESTION, headers=at("203.0.113.1"))
+    assert again.status_code == 200
+
+
+async def test_without_a_key_nothing_can_be_changed(
+    public: tuple[httpx.AsyncClient, str, Clock],
+) -> None:
+    client, admin, _ = public
+    assert (await client.post("/v1/ingest?wait=true", json=DOCS)).status_code == 401
+    assert (await client.delete("/v1/documents/billing")).status_code == 401
+    assert (await client.get("/v1/jobs")).status_code == 401
+    assert (await client.get("/v1/documents/billing")).status_code == 200  # reading is a query
+    # A key, even a bad one, is checked as a key rather than ignored.
+    bad = await client.post("/v1/query", json=QUESTION, headers=bearer("hrag_nope"))
+    assert bad.status_code == 401
+    keyed = await client.post("/v1/query", json=QUESTION, headers=bearer(admin))
+    assert keyed.status_code == 200 and keyed.headers["x-ratelimit-limit"] == "600"
+    assert (await client.delete("/v1/documents/billing", headers=bearer(admin))).status_code == 204

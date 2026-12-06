@@ -90,7 +90,7 @@ that read the whole table, and a Docker setting that broke large index builds
 - **Pluggable models**: any OpenAI-compatible endpoint (Ollama, vLLM, TGI, LiteLLM, OpenAI),
   the Anthropic API, local or HTTP cross-encoders, and deterministic offline fakes.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 510 tests (464 offline in about 13 s,
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 514 tests (468 offline in about 14 s,
 plus 46 against a real Postgres).
 
 ## Quickstart
@@ -100,7 +100,7 @@ plus 46 against a real Postgres).
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 464 tests, offline, ~13 s
+pytest                                              # 468 tests, offline, ~14 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 

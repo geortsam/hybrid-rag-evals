@@ -57,6 +57,10 @@ hybrid-rag = "hybrid_rag.cli:app"
 [tool.hatch.build.targets.wheel]
 packages = ["src/hybrid_rag"]
 
+# The public demo on Vercel: see vercel_app.py.
+[tool.vercel]
+entrypoint = "vercel_app:app"
+
 # ---------------------------------------------------------------- tooling ---
 
 [tool.ruff]

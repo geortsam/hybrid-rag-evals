@@ -50,7 +50,7 @@ def ui_config(settings: Settings) -> dict[str, object]:
     return {
         "title": settings.ui.title,
         "version": __version__,
-        "auth_required": settings.auth.enabled,
+        "auth_required": settings.auth.enabled and not settings.auth.public_query,
         "example_questions": list(settings.ui.example_questions),
         "min_rerank_score": settings.abstention.min_rerank_score,
         "include_community_default": settings.generation.include_community_sources,

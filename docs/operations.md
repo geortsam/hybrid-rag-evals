@@ -29,6 +29,22 @@ reference](api.md).
   `chunks.embedding`, so replicas of an older release fail queries until they are
   replaced. Roll such an upgrade out as one step.
 
+### Public demo on Vercel
+
+[`vercel_app.py`](../vercel_app.py) runs the API as a Vercel Function, for a public demo rather
+than production:
+- It uses the in-memory store. Each function instance ingests the Orbitra v2 corpus at
+  startup, which takes a couple of seconds of embedding calls on a cold start.
+- It answers with the Haiku setup from the benchmark, through OpenRouter.
+- Anyone may ask, 10 questions a minute per visitor (`HRAG_AUTH__PUBLIC_QUERY`).
+- No API key is configured, so nobody can ingest or delete documents.
+
+The project's settings: framework FastAPI, root directory the repository root, and one
+environment variable, `OPENROUTER_API_KEY`. Use a key of its own with a credit limit set on
+OpenRouter. Rate limits are per function instance, so that credit limit is the real cap on
+spending. Any `HRAG_*` variable set in the project overrides the entrypoint's defaults.
+`.vercelignore` keeps tests, docs and the other corpora out of the function.
+
 ### Database image
 
 The database image is pinned by digest: ParadeDB 0.27.1 on PostgreSQL 18.7, with pg_search
@@ -72,6 +88,8 @@ that matter most:
 | `HRAG_INGEST__RETRY_BASE_S` / `RETRY_MAX_S` | 2 / 300 | Exponential backoff between attempts, with jitter. |
 | `HRAG_AUTH__ENABLED` | `false` | `true` requires an API key on every `/v1` route (docker-compose sets it). |
 | `HRAG_AUTH__REQUESTS_PER_MINUTE` / `BURST` | 60 / 20 | Per-key token bucket, per API replica. A key can override the rate. |
+| `HRAG_AUTH__PUBLIC_QUERY` / `PUBLIC_REQUESTS_PER_MINUTE` | `false` / 10 | With auth on, callers without a key may use the query routes, limited per client address. Ingest and delete still need a key. |
+| `HRAG_AUTH__CLIENT_IP_HEADER` | unset | The header a trusted proxy puts the caller's address in (Vercel: `x-real-ip`). Unset: the connection's address. Only set it behind a proxy that overwrites the header. |
 | `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. |
 | `HRAG_UI__ENABLED` | `true` | Serve [the web page](api.md#the-web-page) at `/` and its files under `/ui`. `false` leaves the API only. |
 | `HRAG_UI__TITLE` / `EXAMPLE_QUESTIONS` | `Hybrid RAG` / `[]` | The page's name, and up to 8 questions offered on the empty page, as a JSON list. |
@@ -236,6 +254,9 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 - API keys carry 256 random bits. Only a SHA-256 is stored, keys are compared in constant
   time, and logs show only a key's name and 8-character public prefix. Revocation takes
   effect on the next request. See [API keys and rate limits](api.md#authentication-and-rate-limits).
+- With `HRAG_AUTH__PUBLIC_QUERY`, callers without a key get the `query` scope only, rate
+  limited per client address; limit buckets for addresses are dropped once they refill, so
+  their number stays bounded.
 - Each key has scopes (`query`, `ingest`, `admin`) and a token-bucket rate limit. Generation
   is capped per process (`HRAG_GENERATION__MAX_CONCURRENCY`), so a burst cannot exhaust a
   local GPU server.

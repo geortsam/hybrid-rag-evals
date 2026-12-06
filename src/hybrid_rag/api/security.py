@@ -5,6 +5,9 @@ unknown or revoked key is a 401; a valid key without the route's scope is a 403;
 its rate is a 429 with ``Retry-After``. Successful responses carry ``X-RateLimit-Limit`` and
 ``X-RateLimit-Remaining``. The key itself is never logged: the access log records the key's
 name and prefix.
+
+With ``public_query`` on, a request without a key may use the query routes as ``public``,
+limited per client address; presenting a key, even a bad one, always takes the key path.
 """
 
 from collections.abc import Awaitable, Callable
@@ -45,6 +48,16 @@ class Principal:
 
 
 ANONYMOUS = Principal(name="anonymous", prefix=None, scopes=("admin",))
+PUBLIC = Principal(name="public", prefix=None, scopes=("query",))
+
+
+def client_address(request: Request, header: str | None) -> str:
+    """The caller's address: from ``header`` when a trusted proxy sets it, else the socket."""
+    if header:
+        first = request.headers.get(header, "").split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
 
 
 def _presented_key(request: Request) -> str | None:
@@ -85,29 +98,38 @@ def require(scope: Scope) -> Callable[..., Awaitable[Principal]]:
         auth = c.settings.auth
         if not auth.enabled:
             return ANONYMOUS
+        if auth.public_query and scope == "query" and _presented_key(request) is None:
+            request.state.principal = PUBLIC.name
+            address = client_address(request, auth.client_ip_header)
+            await _rate_limit(c, f"address:{address}", auth.public_requests_per_minute, response)
+            return PUBLIC
         record = await _authenticate(request, c)
         request.state.principal = f"{record.name} ({record.prefix})"
         if not record.allows(scope):
             raise AuthError(403, "forbidden", f"this key lacks the {scope!r} scope")
-        decision = await c.limiter.check(
-            record.key_id, record.rate_limit_per_minute or auth.requests_per_minute
+        await _rate_limit(
+            c, record.key_id, record.rate_limit_per_minute or auth.requests_per_minute, response
         )
-        limit_headers = {
-            "X-RateLimit-Limit": str(decision.limit),
-            "X-RateLimit-Remaining": str(decision.remaining),
-        }
-        if not decision.allowed:
-            raise AuthError(
-                429,
-                "rate_limited",
-                f"rate limit of {decision.limit} requests per minute exceeded",
-                {**limit_headers, "Retry-After": str(decision.retry_after_s)},
-            )
-        response.headers.update(limit_headers)
         await _touch(c, record)
         return Principal(name=record.name, prefix=record.prefix, scopes=record.scopes)
 
     return dependency
+
+
+async def _rate_limit(c: Container, bucket: str, per_minute: int, response: Response) -> None:
+    decision = await c.limiter.check(bucket, per_minute)
+    limit_headers = {
+        "X-RateLimit-Limit": str(decision.limit),
+        "X-RateLimit-Remaining": str(decision.remaining),
+    }
+    if not decision.allowed:
+        raise AuthError(
+            429,
+            "rate_limited",
+            f"rate limit of {decision.limit} requests per minute exceeded",
+            {**limit_headers, "Retry-After": str(decision.retry_after_s)},
+        )
+    response.headers.update(limit_headers)
 
 
 async def _touch(c: Container, record: ApiKeyRecord) -> None:
