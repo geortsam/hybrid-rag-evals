@@ -44,9 +44,27 @@ than production:
 
 The project's settings: framework FastAPI, root directory the repository root, and one
 environment variable, `OPENROUTER_API_KEY`. Use a key of its own with a credit limit set on
-OpenRouter. Rate limits are per function instance, so that credit limit is the real cap on
-spending. Any `HRAG_*` variable set in the project overrides the entrypoint's defaults.
-`.vercelignore` keeps tests, docs and the other corpora out of the function.
+OpenRouter: that limit is the real cap on spending. Any `HRAG_*` variable set in the project
+overrides the entrypoint's defaults. `.vercelignore` keeps tests, docs and the other corpora
+out of the function.
+
+The app counts requests per function instance, so on its own the limit grows with the number
+of instances. A firewall rule holds it across them. It lives in the Vercel project, not in
+this repository, so a new project needs its own (Firewall → Rules → Add Rule, then Publish;
+the Hobby plan allows one rate limit rule):
+
+| Field | Value |
+|---|---|
+| If | Request Path is any of `/v1/query`, `/v1/query/stream`, `/v1/retrieve` |
+| And | Method equals `POST` |
+| Rate limit | Fixed window, 60 seconds, 10 requests, key: IP Address |
+| Then | Too Many Requests (429) |
+
+The three paths share one count. Vercel answers the 11th request itself, without running the
+function, and its 429 has no `Retry-After`. It counts per region, so a caller spread over
+several regions gets the limit in each. Keep the number in step with
+`HRAG_AUTH__PUBLIC_REQUESTS_PER_MINUTE`, and note that the rule also applies to requests with
+an API key, if you configure any.
 
 After changing the corpus, the chunking or the embedding model, rebuild the vectors with
 `python vercel_app.py` (it reads the OpenRouter key from `.env`; vectors already in the file

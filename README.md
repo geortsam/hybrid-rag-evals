@@ -186,6 +186,8 @@ the function. To run your own:
 2. Add one environment variable, `OPENROUTER_API_KEY`. Use a key of its own with a credit
    limit set on OpenRouter: that limit is what caps spending.
 3. Deploy. Every push to `main` deploys again.
+4. Optional: add a [firewall rule](docs/operations.md#public-demo-on-vercel), so the limit
+   per visitor holds across function instances. The live demo has one.
 
 Each instance loads the Orbitra v2 corpus into the in-memory store at startup, with the
 passages' vectors made ahead of time ([`evals/vectors/`](evals/vectors); rebuild them with
@@ -276,8 +278,9 @@ How a query flows, the repository layout and the design decisions behind it are 
   tests but not yet measured.
 - The Vercel demo keeps its index in memory, so a new instance still chunks the corpus (and
   downloads its tokenizer) before its first answer; only the embedding is done ahead of
-  time. Its per-visitor limit is kept per instance, so the credit limit on the OpenRouter
-  key is the real cap on spending.
+  time. Its per-visitor limit is enforced by a Vercel firewall rule, which counts per IP
+  address and per region, so many addresses together can still ask a lot: the credit limit
+  on the OpenRouter key is the real cap on spending.
 - Browser tests run in Chromium only, not Firefox or Safari.
 - Streams cannot be resumed: there are no event ids or `Last-Event-ID`, so a dropped
   connection means asking again. A citation repair replaces the streamed answer in one
