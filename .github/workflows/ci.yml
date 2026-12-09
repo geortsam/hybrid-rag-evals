@@ -23,7 +23,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -e ".[dev,anthropic]"
+      # The browser extra lets mypy check the browser tests; they run in the browser job.
+      - run: pip install -e ".[dev,anthropic,browser]"
       - run: ruff check src tests
       - run: ruff format --check src tests
       - run: mypy src tests
