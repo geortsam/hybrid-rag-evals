@@ -5,11 +5,18 @@ Query notes
   column. Each space has a partial HNSW index on ``embedding::vector(<dims>)`` for its own
   rows; queries repeat that exact expression and a literal ``space_id`` so the planner can
   use it (a bound parameter would hide which partial index applies).
+- Spaces above 2,000 dimensions are indexed on ``embedding::halfvec(<dims>)``: pgvector's
+  HNSW takes up to 2,000 dimensions as ``vector`` and 4,000 as ``halfvec``. The index finds
+  the candidates in half precision; their scores are computed again in full precision.
 - ``hnsw.ef_search`` defaults to 40, which silently caps results below ``k``; it is raised
   per query. With metadata filters, ``hnsw.iterative_scan`` (pgvector >= 0.8) keeps
   scanning until ``k`` filtered rows are found instead of post-filtering a fixed beam.
 - Lexical search uses the ``|||`` match-disjunction operator: the user's question is
   *tokenised*, never parsed as Tantivy query syntax, so ``:``/``+``/``"`` are inert.
+- Tenants: ``documents.doc_id`` and ``chunks.chunk_key`` hold storage ids, ``acme/pricing``
+  and ``acme/pricing:c0000`` (bare in the default tenant), and both tables carry a
+  ``tenant`` column that every read filters on. Rows are turned back into tenant-relative
+  ids on the way out.
 
 Concurrency between writes and space changes uses one advisory lock: writes hold it
 shared, creating, activating and dropping spaces hold it exclusively. A write therefore
@@ -34,14 +41,17 @@ from hybrid_rag.domain.models import (
     Metadata,
     SpaceSpec,
     SpaceStatus,
+    split_storage_id,
+    storage_id,
 )
 from hybrid_rag.storage.base import (
-    HNSW_MAX_DIMS,
+    MAX_DIMS,
     SearchHit,
     SpaceError,
     SpacesChangedError,
     SpaceVectors,
     StoreError,
+    index_type,
 )
 from hybrid_rag.text import word_tokens
 
@@ -50,13 +60,14 @@ _TIE_MARGIN = 16  # extra BM25 rows fetched so equal scores at the cut-off sort 
 
 _COLS = (
     "chunk_key", "doc_id", "chunk_id", "ordinal", "doc_title", "text", "char_start", "char_end",
-    "token_count", "section_path", "metadata",
+    "token_count", "section_path", "metadata", "tenant",
 )  # fmt: skip
+_SCORE = len(_COLS)  # searches select the score after the chunk columns
 _CHUNK_COLS = ", ".join(_COLS)
 _C_CHUNK_COLS = ", ".join(f"c.{col}" for col in _COLS)
 _DOC_COLS = (
     "doc_id, title, source_uri, mime_type, content_sha256, ingest_fingerprint, metadata, "
-    "created_at, updated_at"
+    "created_at, updated_at, tenant"
 )
 _SPACE_COLS = (
     "id, model, dimensions, coalesce(document_prefix, ''), coalesce(query_prefix, ''), state, "
@@ -72,25 +83,29 @@ def index_sql(space_id: int, dimensions: int, *, concurrently: bool) -> str:
     """The partial HNSW index of one space. Ids and sizes are ints, never user text."""
     sid, dims = int(space_id), int(dimensions)
     how = "CONCURRENTLY IF NOT EXISTS" if concurrently else "IF NOT EXISTS"
+    kind = index_type(dims)
     return (
         f"CREATE INDEX {how} {index_name(sid)} ON chunk_embeddings "
-        f"USING hnsw ((embedding::vector({dims})) vector_cosine_ops) "
+        f"USING hnsw ((embedding::{kind}({dims})) {kind}_cosine_ops) "
         f"WITH (m = 16, ef_construction = 64) WHERE space_id = {sid}"
     )
 
 
 def dense_sql(space_id: int, dimensions: int, *, filtered: bool) -> str:
     """Top-k in one space. Repeats the index expression and a literal space id, so the
-    planner can match the space's partial HNSW index. Params: q (vector), k, f (filters)."""
+    planner can match the space's partial HNSW index. Params: q (vector), k, t (tenant),
+    f (filters)."""
     sid, dims = int(space_id), int(dimensions)
     where = " AND c.metadata @> %(f)s" if filtered else ""
-    distance = f"e.embedding::vector({dims}) <=> %(q)s"
+    kind = index_type(dims)
+    exact = f"e.embedding::vector({dims}) <=> %(q)s"
+    indexed = exact if kind == "vector" else f"e.embedding::halfvec({dims}) <=> %(q)s::halfvec"
     return f"""
         SELECT * FROM (
-            SELECT {_C_CHUNK_COLS}, 1 - ({distance}) AS score
+            SELECT {_C_CHUNK_COLS}, 1 - ({exact}) AS score
             FROM chunk_embeddings e JOIN chunks c ON c.chunk_key = e.chunk_key
-            WHERE e.space_id = {sid}{where}
-            ORDER BY {distance}
+            WHERE e.space_id = {sid} AND c.tenant = %(t)s{where}
+            ORDER BY {indexed}
             LIMIT %(k)s
         ) hits ORDER BY score DESC, chunk_key
     """
@@ -100,12 +115,13 @@ def lexical_sql(*, filtered: bool) -> str:
     """BM25 top rows. Ordered by the score alone, so pg_search can run a Top-K scan: with a
     tie-breaker in ORDER BY it cannot, and fetches every matching row instead, which with
     common words in a question is nearly the whole table (94 ms against 50 ms at 100k
-    chunks). The caller fetches a few extra rows and breaks ties by key. Params: q, n, f."""
+    chunks). The caller fetches a few extra rows and breaks ties by key. Params: q, n, t
+    (tenant), f."""
     where = " AND metadata @> %(f)s" if filtered else ""
     return f"""
         SELECT {_CHUNK_COLS}, pdb.score(chunk_key) AS score
         FROM chunks
-        WHERE text ||| %(q)s{where}
+        WHERE text ||| %(q)s AND tenant = %(t)s{where}
         ORDER BY score DESC
         LIMIT %(n)s
     """
@@ -113,7 +129,7 @@ def lexical_sql(*, filtered: bool) -> str:
 
 def _chunk(row: Sequence[Any]) -> Chunk:
     return Chunk(
-        doc_id=row[1],
+        doc_id=split_storage_id(row[1])[1],
         chunk_id=row[2],
         ordinal=row[3],
         doc_title=row[4],
@@ -123,12 +139,13 @@ def _chunk(row: Sequence[Any]) -> Chunk:
         token_count=row[8],
         section_path=tuple(row[9]),
         metadata=row[10],
+        tenant=row[11],
     )
 
 
 def _document(row: Sequence[Any]) -> Document:
     return Document(
-        doc_id=row[0],
+        doc_id=split_storage_id(row[0])[1],
         title=row[1],
         source_uri=row[2],
         mime_type=row[3],
@@ -137,6 +154,7 @@ def _document(row: Sequence[Any]) -> Document:
         metadata=row[6],
         created_at=row[7],
         updated_at=row[8],
+        tenant=row[9],
     )
 
 
@@ -206,12 +224,14 @@ class PostgresChunkStore:
         self, document: Document, chunks: Sequence[Chunk], vectors: SpaceVectors
     ) -> None:
         for c in chunks:
-            if c.doc_id != document.doc_id:
-                raise StoreError(f"chunk {c.key} does not belong to {document.doc_id}")
+            if c.doc_id != document.doc_id or c.tenant != document.tenant:
+                raise StoreError(f"chunk {c.storage_key} does not belong to {document.storage_id}")
+        stored_id = document.storage_id
         rows = [
             (
-                c.key, c.doc_id, c.chunk_id, c.ordinal, c.doc_title, c.text, c.char_start,
-                c.char_end, c.token_count, list(c.section_path), Jsonb(c.metadata),
+                c.storage_key, stored_id, c.chunk_id, c.ordinal, c.doc_title, c.text,
+                c.char_start, c.char_end, c.token_count, list(c.section_path), Jsonb(c.metadata),
+                c.tenant,
             )
             for c in chunks
         ]  # fmt: skip
@@ -230,12 +250,13 @@ class PostgresChunkStore:
                 if len(vecs) != len(chunks):
                     raise StoreError("chunks and embeddings must align")
                 vector_rows.extend(
-                    (sid, c.key, _vector(v, live[sid])) for c, v in zip(chunks, vecs, strict=True)
+                    (sid, c.storage_key, _vector(v, live[sid]))
+                    for c, v in zip(chunks, vecs, strict=True)
                 )
             await cur.execute(
                 f"""
                 INSERT INTO documents ({_DOC_COLS})
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (doc_id) DO UPDATE SET
                     title = EXCLUDED.title, source_uri = EXCLUDED.source_uri,
                     mime_type = EXCLUDED.mime_type, content_sha256 = EXCLUDED.content_sha256,
@@ -243,17 +264,18 @@ class PostgresChunkStore:
                     metadata = EXCLUDED.metadata, updated_at = EXCLUDED.updated_at
                 """,
                 (
-                    document.doc_id, document.title, document.source_uri, document.mime_type,
+                    stored_id, document.title, document.source_uri, document.mime_type,
                     document.content_sha256, document.ingest_fingerprint,
                     Jsonb(document.metadata), document.created_at, document.updated_at,
+                    document.tenant,
                 ),
             )  # fmt: skip
             # Vectors of the old chunks go with them (ON DELETE CASCADE).
-            await cur.execute("DELETE FROM chunks WHERE doc_id = %s", (document.doc_id,))
+            await cur.execute("DELETE FROM chunks WHERE doc_id = %s", (stored_id,))
             if rows:
                 await cur.executemany(
                     f"INSERT INTO chunks ({_CHUNK_COLS}) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     rows,
                 )
                 await cur.executemany(
@@ -262,48 +284,64 @@ class PostgresChunkStore:
                     vector_rows,
                 )
 
-    async def set_fingerprint(self, doc_id: str, old: str, new: str) -> bool:
+    async def set_fingerprint(self, doc_id: str, old: str, new: str, *, tenant: str) -> bool:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
                 "UPDATE documents SET ingest_fingerprint = %s "
-                "WHERE doc_id = %s AND ingest_fingerprint = %s",
-                (new, doc_id, old),
+                "WHERE doc_id = %s AND tenant = %s AND ingest_fingerprint = %s",
+                (new, storage_id(tenant, doc_id), tenant, old),
             )
             return bool(cur.rowcount > 0)
 
-    async def delete_document(self, doc_id: str) -> bool:
+    async def delete_document(self, doc_id: str, *, tenant: str) -> bool:
         async with self._pool.connection() as conn:
-            cur = await conn.execute("DELETE FROM documents WHERE doc_id = %s", (doc_id,))
+            cur = await conn.execute(
+                "DELETE FROM documents WHERE doc_id = %s AND tenant = %s",
+                (storage_id(tenant, doc_id), tenant),
+            )
             return bool(cur.rowcount > 0)
 
     # ------------------------------------------------------------------- reads ---
 
-    async def get_document(self, doc_id: str) -> Document | None:
+    async def get_document(self, doc_id: str, *, tenant: str) -> Document | None:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
-                f"SELECT {_DOC_COLS} FROM documents WHERE doc_id = %s", (doc_id,)
+                f"SELECT {_DOC_COLS} FROM documents WHERE doc_id = %s AND tenant = %s",
+                (storage_id(tenant, doc_id), tenant),
             )
             row = await cur.fetchone()
         return _document(row) if row else None
 
-    async def count_chunks(self, doc_id: str | None = None) -> int:
+    async def count_chunks(self, doc_id: str | None = None, *, tenant: str | None = None) -> int:
         async with self._pool.connection() as conn:
-            if doc_id is None:
-                cur = await conn.execute("SELECT count(*) FROM chunks")
+            if doc_id is not None:
+                if tenant is None:
+                    raise StoreError("counting a document's chunks needs its tenant")
+                cur = await conn.execute(
+                    "SELECT count(*) FROM chunks WHERE doc_id = %s AND tenant = %s",
+                    (storage_id(tenant, doc_id), tenant),
+                )
+            elif tenant is not None:
+                cur = await conn.execute("SELECT count(*) FROM chunks WHERE tenant = %s", (tenant,))
             else:
-                cur = await conn.execute("SELECT count(*) FROM chunks WHERE doc_id = %s", (doc_id,))
+                cur = await conn.execute("SELECT count(*) FROM chunks")
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
-    async def get_chunks(self, keys: Sequence[str]) -> dict[str, Chunk]:
+    async def get_chunks(self, keys: Sequence[str], *, tenant: str) -> dict[str, Chunk]:
         if not keys:
             return {}
+        stored = {}
+        for key in keys:
+            doc_id, _, chunk_id = key.rpartition(":")
+            stored[f"{storage_id(tenant, doc_id)}:{chunk_id}"] = key
         async with self._pool.connection() as conn:
             cur = await conn.execute(
-                f"SELECT {_CHUNK_COLS} FROM chunks WHERE chunk_key = ANY(%s)", (list(keys),)
+                f"SELECT {_CHUNK_COLS} FROM chunks WHERE chunk_key = ANY(%s) AND tenant = %s",
+                (list(stored), tenant),
             )
             rows = await cur.fetchall()
-        return {r[0]: _chunk(r) for r in rows}
+        return {stored[r[0]]: _chunk(r) for r in rows}
 
     async def sample_chunks(self, limit: int) -> list[Chunk]:
         async with self._pool.connection() as conn:
@@ -333,6 +371,7 @@ class PostgresChunkStore:
         filters: Metadata | None = None,
         *,
         space_id: int,
+        tenant: str,
     ) -> list[SearchHit]:
         sid = int(space_id)
         dims = await self._space_dims(sid)
@@ -342,28 +381,32 @@ class PostgresChunkStore:
         if k <= 0:
             return []
         sql = dense_sql(sid, dims, filtered=bool(filters))
-        params: dict[str, Any] = {"q": q, "k": k, "f": Jsonb(filters or {})}
+        params: dict[str, Any] = {"q": q, "k": k, "t": tenant, "f": Jsonb(filters or {})}
         async with self._pool.connection() as conn, conn.transaction():
             ef_search = max(40, min(1000, 2 * k))
             await conn.execute(f"SET LOCAL hnsw.ef_search = {ef_search}")
-            if filters:
-                await conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+            # The tenant is always a filter. While it lets every row through (one tenant)
+            # an iterative scan costs nothing extra; when it does not, the scan keeps going
+            # until k of the tenant's rows are found instead of returning fewer.
+            await conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
             cur = await conn.execute(sql, params)
             rows = await cur.fetchall()
-        return [SearchHit(_chunk(r), float(r[11])) for r in rows]
+        return [SearchHit(_chunk(r), float(r[_SCORE])) for r in rows]
 
     async def lexical_search(
-        self, query: str, k: int, filters: Metadata | None = None
+        self, query: str, k: int, filters: Metadata | None = None, *, tenant: str
     ) -> list[SearchHit]:
         if k <= 0 or not word_tokens(query):
             return []
         sql = lexical_sql(filtered=bool(filters))
-        params: dict[str, Any] = {"q": query, "n": k + _TIE_MARGIN, "f": Jsonb(filters or {})}
+        params: dict[str, Any] = {
+            "q": query, "n": k + _TIE_MARGIN, "t": tenant, "f": Jsonb(filters or {}),
+        }  # fmt: skip
         async with self._pool.connection() as conn:
             cur = await conn.execute(sql, params)
             rows = await cur.fetchall()
         hits = sorted(
-            (SearchHit(_chunk(r), float(r[11])) for r in rows),
+            (SearchHit(_chunk(r), float(r[_SCORE])) for r in rows),
             key=lambda h: (-h.score, h.chunk.key),
         )
         return hits[:k]
@@ -378,8 +421,8 @@ class PostgresChunkStore:
         return spaces
 
     async def create_space(self, spec: SpaceSpec, *, active: bool = False) -> EmbeddingSpace:
-        if spec.dimensions > HNSW_MAX_DIMS:
-            raise SpaceError(f"{spec.describe()} exceeds the HNSW limit of {HNSW_MAX_DIMS} dims")
+        if spec.dimensions > MAX_DIMS:
+            raise SpaceError(f"{spec.describe()} exceeds the HNSW limit of {MAX_DIMS} dims")
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(%s)", (SPACES_LOCK,))
             cur = await conn.execute(f"SELECT {_SPACE_COLS} FROM embedding_spaces")

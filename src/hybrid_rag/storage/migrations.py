@@ -15,7 +15,7 @@ from typing import Any
 import psycopg
 
 from hybrid_rag.domain.models import SpaceSpec
-from hybrid_rag.storage.base import HNSW_MAX_DIMS
+from hybrid_rag.storage.base import MAX_DIMS, VECTOR_INDEX_MAX_DIMS
 from hybrid_rag.storage.postgres import index_sql
 
 _LOCK_ID = 0x6872_6167  # "hrag"
@@ -35,10 +35,10 @@ async def migrate(
     query_prefix: str = "",
 ) -> list[str]:
     """Apply pending migrations. Returns the versions applied by this call."""
-    if embedding_dim > HNSW_MAX_DIMS:
+    if embedding_dim > MAX_DIMS:
         raise MigrationError(
-            f"embedding dim {embedding_dim} exceeds pgvector HNSW limit ({HNSW_MAX_DIMS}); "
-            "use a smaller/Matryoshka-truncated model or switch the column to halfvec"
+            f"embedding dim {embedding_dim} exceeds pgvector's HNSW limit ({MAX_DIMS}, as "
+            "halfvec); use a smaller or Matryoshka-truncated model"
         )
     spec = SpaceSpec(
         model=embedding_model,
@@ -66,7 +66,12 @@ async def migrate(
                     if applied[version] != checksum:
                         raise MigrationError(f"{version}.sql was modified after being applied")
                     continue
-                sql = template.replace("{embedding_dim}", str(embedding_dim))
+                # Only 0001 uses it, for a column and index that 0005 replaces by one index
+                # per space (halfvec above 2,000 dims). On a new database that column never
+                # holds a row, so a larger model fits by sizing it at the vector limit.
+                sql = template.replace(
+                    "{embedding_dim}", str(min(embedding_dim, VECTOR_INDEX_MAX_DIMS))
+                )
                 async with conn.transaction():
                     await conn.execute(sql.encode())
                     await conn.execute(

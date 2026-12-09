@@ -7,9 +7,10 @@ Failures are sorted by whether retrying can help:
   transient) is retried with capped exponential backoff and jitter, until the job's
   attempts run out.
 
-While a job runs, a heartbeat renews its lease every third of the lease time. If the lease
-is lost (the worker stalled past it and another took the job over), the result is dropped:
-the other worker's run is the one that counts.
+While a job runs, a heartbeat renews its lease every third of the lease time, and each
+document's outcome is recorded on the job as soon as it is done. If the lease is lost (the
+worker stalled past it and another took the job over), the result is dropped: the other
+worker's run is the one that counts.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ import socket
 from collections.abc import Callable
 
 from hybrid_rag.config import IngestSettings
+from hybrid_rag.domain.models import IngestOutcome
 from hybrid_rag.ingestion.pipeline import IngestError, IngestionPipeline
 from hybrid_rag.jobs.queue import IngestJob, JobQueue
 from hybrid_rag.observability.logging import get_logger
@@ -59,11 +61,22 @@ class IngestWorker:
         if job is None:
             return None
         log.info(
-            "job.started", job_id=job.job_id, attempt=job.attempts, documents=len(job.documents)
+            "job.started",
+            job_id=job.job_id,
+            attempt=job.attempts,
+            documents=len(job.documents),
+            priority=job.priority,
+            tenant=job.tenant,
         )
         heartbeat = asyncio.create_task(self._heartbeat(job.job_id))
+
+        async def record(done: int, outcome: IngestOutcome) -> None:
+            await self.queue.record(job.job_id, self.worker_id, outcome)
+
         try:
-            outcomes = await self.pipeline.ingest(list(job.documents), job.chunking)
+            outcomes = await self.pipeline.ingest(
+                list(job.documents), job.chunking, tenant=job.tenant, on_progress=record
+            )
         except IngestError as exc:
             return await self._finish_failed(job, f"IngestError: {exc}", retry=False)
         except Exception as exc:  # retry anything that is not the input's fault

@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,9 @@ from hybrid_rag.storage.memory import InMemoryChunkStore
 DIMS = 256
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PRICING_FILE = REPO_ROOT / "config" / "pricing.yaml"
+
+# The browser tests need the optional `browser` extra; without it they are not collected.
+collect_ignore = [] if importlib.util.find_spec("playwright") else ["browser"]
 
 
 def scored_chunk(

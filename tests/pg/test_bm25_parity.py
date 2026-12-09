@@ -39,8 +39,13 @@ async def test_lexical_rankings_agree_on_the_golden_set(pg_store: PostgresChunkS
 
     top1, at5, at10 = [], [], []
     for example in corpus.dataset.examples:
-        pg = [h.chunk.key for h in await pg_store.lexical_search(example.question, 10)]
-        ref = [h.chunk.key for h in await mem.lexical_search(example.question, 10)]
+        pg = [
+            h.chunk.key
+            for h in await pg_store.lexical_search(example.question, 10, tenant="default")
+        ]
+        ref = [
+            h.chunk.key for h in await mem.lexical_search(example.question, 10, tenant="default")
+        ]
         top1.append(pg[:1] == ref[:1])
         at5.append(_overlap(pg, ref, 5))
         at10.append(_overlap(pg, ref, 10))

@@ -73,14 +73,15 @@ async def backfill(
     start = time.perf_counter()
     stalled_on: str | None = None
     while chunks := await store.chunks_missing_vectors(target.space_id, batch_size):
-        if chunks[0].key == stalled_on:
+        if chunks[0].storage_key == stalled_on:
             # Defensive: a batch wrote nothing and the same work came back. Never spin.
             raise SpaceError(f"backfill of space {target.space_id} is not making progress")
         emb = await embedder.embed_documents([c.contextual_text() for c in chunks])
         added = await store.put_vectors(
-            target.space_id, {c.key: v for c, v in zip(chunks, emb.vectors, strict=True)}
+            target.space_id,
+            {c.storage_key: v for c, v in zip(chunks, emb.vectors, strict=True)},
         )
-        stalled_on = chunks[0].key if added == 0 else None
+        stalled_on = chunks[0].storage_key if added == 0 else None
         report.added += added
         report.embedded += len(chunks)
         report.batches += 1
@@ -105,7 +106,9 @@ async def smoke_test(
     found = 0
     for chunk in chunks:
         emb = await embedder.embed_query(chunk.text)
-        hits = await store.dense_search(emb.vectors[0], k, space_id=target.space_id)
+        hits = await store.dense_search(
+            emb.vectors[0], k, space_id=target.space_id, tenant=chunk.tenant
+        )
         found += any(h.chunk.key == chunk.key for h in hits)
     return SmokeResult(space_id=target.space_id, sampled=len(chunks), found=found, k=k)
 

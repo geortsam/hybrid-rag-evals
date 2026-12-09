@@ -40,7 +40,10 @@ async def test_many_workers_never_share_a_job(migrated_url: str) -> None:
     q = await PostgresJobQueue.connect(migrated_url, max_size=10)
     try:
         doc = DocumentIn(doc_id="d", title="D", text="x")
-        jobs = [await q.enqueue([doc], None, max_attempts=3, submitted_by=None) for _ in range(6)]
+        jobs = [
+            await q.enqueue([doc], None, max_attempts=3, submitted_by=None, tenant="default")
+            for _ in range(6)
+        ]
         claimed = await asyncio.gather(*(q.claim(f"w{i}", 30.0) for i in range(10)))
         got = [j.job_id for j in claimed if j is not None]
         assert sorted(got) == sorted(j.job_id for j in jobs)
@@ -52,8 +55,8 @@ async def test_running_jobs_must_hold_a_lease(migrated_url: str) -> None:
     async with await psycopg.AsyncConnection.connect(migrated_url) as conn:
         with pytest.raises(psycopg.errors.CheckViolation):
             await conn.execute(
-                "INSERT INTO ingest_jobs (job_id, status, payload, max_attempts) "
-                "VALUES ('x', 'running', '{}'::jsonb, 3)"
+                "INSERT INTO ingest_jobs (job_id, status, payload, max_attempts, tenant) "
+                "VALUES ('x', 'running', '{}'::jsonb, 3, 'default')"
             )
 
 
@@ -76,7 +79,9 @@ def test_cli_worker_and_jobs_commands(migrated_url: str, monkeypatch: pytest.Mon
         q = await PostgresJobQueue.connect(migrated_url, max_size=1)
         try:
             doc = DocumentIn(doc_id="billing", title="Billing", text="Refunds take 10 days.")
-            job = await q.enqueue([doc], None, max_attempts=3, submitted_by="test")
+            job = await q.enqueue(
+                [doc], None, max_attempts=3, submitted_by="test", tenant="default"
+            )
             return job.job_id
         finally:
             await q.close()

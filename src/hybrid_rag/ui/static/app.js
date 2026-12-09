@@ -12,6 +12,10 @@
     form: byId("ask-form"),
     question: byId("question"),
     askButton: byId("ask-button"),
+    newConversation: byId("new-conversation"),
+    earlier: byId("earlier"),
+    turns: byId("turns"),
+    searchedAs: byId("searched-as"),
     progress: byId("progress"),
     stream: byId("opt-stream"),
     community: byId("opt-community"),
@@ -53,6 +57,11 @@
 
   let state = null; // the question in progress, or the last one
   let pendingQuestion = null; // asked before an API key was entered
+  // Finished turns, oldest first. Each question after the first is sent with them, so the
+  // server can rewrite a follow-up ("and the cheaper one?") into a standalone question.
+  let conversation = [];
+  const MAX_TURNS = 8;
+  const PLACEHOLDER = ui.question.getAttribute("placeholder");
 
   function readConfig() {
     const defaults = {
@@ -295,6 +304,65 @@
     if (state && !state.done) state.controller.abort();
   }
 
+  // ---- conversation --------------------------------------------------------------------
+
+  // The turns above the answer on screen: all of them while a new question is open.
+  function renderEarlier(count) {
+    const items = conversation.slice(0, count).map((turn) =>
+      h(
+        "li",
+        { class: "turn" },
+        h("p", { class: "turn-q" }, turn.question),
+        h("p", { class: "turn-a" }, turn.answer.replace(CITATION, ""))
+      )
+    );
+    ui.turns.replaceChildren(...items);
+    ui.earlier.hidden = !items.length;
+    updateConversationControls();
+  }
+
+  function updateConversationControls() {
+    const ongoing = conversation.length > 0;
+    ui.newConversation.hidden = !ongoing;
+    ui.question.setAttribute(
+      "placeholder",
+      ongoing ? "Ask a follow-up, or start a new conversation" : PLACEHOLDER
+    );
+  }
+
+  function remember(s, response) {
+    conversation.push({
+      question: s.question,
+      standalone: response.standalone_question || null,
+      answer: (response.answer.text || "").slice(0, 4000),
+    });
+    conversation = conversation.slice(-MAX_TURNS);
+    updateConversationControls();
+    // The question now heads the answer; clear the box for the next one, unless it was
+    // already changed while the answer was being written.
+    if (ui.question.value.trim() === s.question) ui.question.value = "";
+  }
+
+  ui.newConversation.addEventListener("click", () => {
+    stop();
+    conversation = [];
+    state = null;
+    setBusy(false);
+    renderEarlier(0);
+    clearLit();
+    ui.result.hidden = true;
+    showExamples();
+    history.replaceState(null, "", location.pathname);
+    ui.question.value = "";
+    ui.question.focus();
+  });
+
+  function showSearchedAs(s, standalone) {
+    const differs = standalone && standalone.trim() !== s.question.trim();
+    ui.searchedAs.hidden = !differs;
+    ui.searchedAs.textContent = differs ? `Searched as “${standalone}”` : "";
+  }
+
   function setBusy(busy) {
     ui.askButton.textContent = busy ? "Stop" : "Ask";
     ui.askButton.classList.toggle("stop", busy);
@@ -326,12 +394,18 @@
     ui.examples.hidden = true; // the brand link brings them back
     // A link to the question: the fragment never reaches the server or its access log.
     history.replaceState(null, "", `#q=${encodeURIComponent(question)}`);
+    renderEarlier(conversation.length);
     resetResult(question);
     setBusy(true);
+    const earlier = conversation.map((turn) => ({
+      question: turn.standalone || turn.question,
+      answer: turn.answer,
+    }));
     const body = JSON.stringify({
       question,
       include_community: ui.community.checked,
       include_trace: true,
+      ...(earlier.length ? { history: earlier } : {}),
     });
     try {
       if (ui.stream.checked) await askStreaming(s, body);
@@ -428,6 +502,7 @@
       return;
     }
     if (event === "retrieval") {
+      showSearchedAs(s, payload.standalone_question);
       setSources(s, payload.sources, payload.subqueries);
       const found = plural(payload.sources.length, "passage", "passages");
       setPhase(payload.generating ? `Found ${found}. Writing the answer` : `Found ${found}`);
@@ -507,6 +582,7 @@
     ui.result.classList.remove("pinned");
     ui.result.hidden = false;
     ui.asked.textContent = question;
+    ui.searchedAs.hidden = true;
     ui.answer.replaceChildren();
     for (const panel of [ui.abstention, ui.failure, ui.checks]) {
       panel.hidden = true;
@@ -645,6 +721,12 @@
   function finish(s, response) {
     s.finished = true;
     removeCaret();
+    showSearchedAs(s, response.standalone_question);
+    remember(s, response);
+    if (response.standalone_question) {
+      // The rewritten question stands on its own, so it makes the better link.
+      history.replaceState(null, "", `#q=${encodeURIComponent(response.standalone_question)}`);
+    }
     setSources(s, response.sources, response.subqueries);
     const answer = response.answer;
     const elapsed = performance.now() - s.started;

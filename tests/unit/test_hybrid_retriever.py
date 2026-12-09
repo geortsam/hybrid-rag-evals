@@ -118,7 +118,7 @@ async def test_reranker_outage_fails_closed(
 
 class BrokenLexicalStore(InMemoryChunkStore):
     async def lexical_search(
-        self, query: str, k: int, filters: Metadata | None = None
+        self, query: str, k: int, filters: Metadata | None = None, *, tenant: str
     ) -> list[SearchHit]:
         raise StoreError("database unavailable")
 

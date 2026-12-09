@@ -9,9 +9,9 @@ actually shown, and when the evidence is not there the system says so instead of
 
 **Try it: [hybrid-rag-evals.vercel.app](https://hybrid-rag-evals.vercel.app)**. The live
 demo answers questions about Orbitra, a fictional SaaS product, from its 32 documents, using
-real models. Anyone can ask up to 10 questions a minute. The first question after a quiet
-spell takes about 10 s while the server loads the documents. Questions are not logged, and
-the address of an answer (`/#q=…`) can be shared to ask it again
+real models. Anyone can ask up to 10 questions a minute, and follow-up questions work. After
+a quiet spell, the first question waits a few seconds while a new instance starts. Questions
+are not logged, and the address of an answer (`/#q=…`) can be shared to ask it again
 ([how it is deployed](docs/operations.md#public-demo-on-vercel)).
 
 <picture>
@@ -71,12 +71,16 @@ that read the whole table, and a Docker setting that broke large index builds
   model declines, or when nothing survives the citation check.
 - **Source trust tiers**: `community` documents stay out of answers unless a request opts in,
   while everything stays searchable.
+- **Follow-up questions**: given the earlier turns, the model rewrites a follow-up such as
+  "and how is it priced?" into a question that stands alone, which is then searched and
+  answered from sources like any other. The conversation never reaches the answer prompt.
 - **Streaming** over server-sent events, one *verified* sentence at a time, so a client never
   shows text it has to take back.
 - **A web page** at `/` that streams answers, ties each sentence to its passages, explains
   every abstention, and shows each stage's time and cost. When a question was searched in
-  parts, each passage shows which part found it. Light and night themes, shareable links, no
-  build step, no third-party code, and a strict Content-Security-Policy.
+  parts, each passage shows which part found it. Follow-ups, light and night themes,
+  shareable links, no build step, no third-party code, and a strict Content-Security-Policy,
+  covered by browser tests in headless Chromium.
 
 **Evidence that it works**
 - **An evaluation harness**: Recall@k, MRR, judged and lexical groundedness, citation
@@ -88,20 +92,23 @@ that read the whole table, and a Docker setting that broke large index builds
   time, stand-in models with measured latency, and a spending cap for real-model runs.
 
 **Production plumbing**
-- **Background ingestion** on a Postgres job queue (`FOR UPDATE SKIP LOCKED`): leases,
-  retries with backoff, a dead-letter list, any number of workers.
+- **Background ingestion** on a Postgres job queue (`FOR UPDATE SKIP LOCKED`): priorities,
+  progress document by document, leases, retries with backoff, a dead-letter list, any
+  number of workers.
 - **API keys** with scopes, hashed at rest, and per-key rate limits. For a public demo,
   anyone can be allowed to ask, limited per visitor, while changing documents still needs a
   key.
+- **Tenants**: each key and document belongs to one, and every store query filters by it, so
+  one customer never sees another's documents.
 - **Zero-downtime embedding model switches**, with a smoke test before the switch and instant
-  rollback.
+  rollback. Models up to 4,000 dimensions; above 2,000, the index uses half precision.
 - **Structured JSON telemetry**: per-stage latency, tokens and cost per model, abstention
   reasons, what the citation check found.
 - **Pluggable models**: any OpenAI-compatible endpoint (Ollama, vLLM, TGI, LiteLLM, OpenAI),
   the Anthropic API, local or HTTP cross-encoders, and deterministic offline fakes.
 
-Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 514 tests (468 offline in about 14 s,
-plus 46 against a real Postgres).
+Python 3.11+, FastAPI, Pydantic v2, `mypy --strict`, 574 tests: 505 offline in about 13 s,
+60 against a real Postgres, 8 in a browser, and one that downloads a tokenizer.
 
 ## Quickstart
 
@@ -110,7 +117,7 @@ plus 46 against a real Postgres).
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                              # 468 tests, offline, ~14 s
+pytest                                              # 505 tests, offline, ~13 s
 hybrid-rag eval run evals/datasets/golden_v2.yaml -c evals/configs/offline-v2.yaml
 ```
 
@@ -180,8 +187,10 @@ the function. To run your own:
    limit set on OpenRouter: that limit is what caps spending.
 3. Deploy. Every push to `main` deploys again.
 
-Each instance loads the Orbitra v2 corpus into the in-memory store at startup and answers
-with the benchmark's Haiku setup. Anyone may ask, 10 questions a minute per visitor; no API
+Each instance loads the Orbitra v2 corpus into the in-memory store at startup, with the
+passages' vectors made ahead of time ([`evals/vectors/`](evals/vectors); rebuild them with
+`python vercel_app.py` after changing the corpus), and answers with the benchmark's Haiku
+setup. Anyone may ask, 10 questions a minute per visitor; no API
 key is configured, so nobody can add or delete documents. Any `HRAG_*` variable set in the
 project overrides the entrypoint's defaults ([Operations](docs/operations.md#public-demo-on-vercel)).
 
@@ -257,26 +266,29 @@ How a query flows, the repository layout and the design decisions behind it are 
 
 - Rate limits are kept per API replica. With N replicas, a key can make up to N times its
   rate; a shared limiter (Redis, Postgres) fits behind the `RateLimiter` protocol. Keys do
-  not expire on their own (revoke and recreate to rotate them), and there is no per-tenant
-  data isolation: every key with `query` sees every official document.
-- Each question stands alone: there is no conversation memory, so a follow-up has to name
-  its subject again.
-- The Vercel demo keeps its index in memory, so every new instance embeds the 32 documents
-  again before its first answer (about 10 s). Its per-visitor limit is kept per instance,
-  so the credit limit on the OpenRouter key is the real cap on spending.
-- The web page's server side is tested, but its behaviour in the browser (streaming,
-  highlighting, themes, narrow screens) was checked by hand; there are no browser tests.
+  not expire on their own (revoke and recreate to rotate them).
+- Tenants isolate documents, keys and jobs, but BM25 term statistics are computed across
+  all of them, so one tenant's documents shift another's lexical scores slightly. There are
+  no per-document permissions within a tenant.
+- Follow-ups are resolved from at most the last 4 turns, and only the question carries over:
+  the passages behind earlier answers are not searched again unless the rewritten question
+  finds them. The golden sets have no multi-turn questions, so the rewrite is covered by
+  tests but not yet measured.
+- The Vercel demo keeps its index in memory, so a new instance still chunks the corpus (and
+  downloads its tokenizer) before its first answer; only the embedding is done ahead of
+  time. Its per-visitor limit is kept per instance, so the credit limit on the OpenRouter
+  key is the real cap on spending.
+- Browser tests run in Chromium only, not Firefox or Safari.
 - Streams cannot be resumed: there are no event ids or `Last-Event-ID`, so a dropped
   connection means asking again. A citation repair replaces the streamed answer in one
   `revised` event rather than sentence by sentence. The eval harness measures the plain
   path; the streamed answer is the same by construction and by test.
 - A model switch re-embeds the whole corpus, and while two spaces exist every ingest
-  embeds twice. There is no `halfvec` support, so models above 2,000 dimensions need
-  truncating first (Matryoshka). Two backfills of one space at once are safe but pay
-  twice.
+  embeds twice. Models above 4,000 dimensions need shortening first (Matryoshka). Two
+  backfills of one space at once are safe but pay twice.
 - Ingest jobs carry their documents in the queue row, so very large batches load the
-  database; there are no job priorities, and progress is reported per job, not per
-  document.
+  database. Priorities have no aging, so a steady stream of urgent jobs can hold back
+  the rest.
 - Trust is a per-document label set at ingest; nothing classifies pages automatically. With
   `include_community` on, an 8B model still repeats a planted claim (1 of 3 cases), so the
   opt-in suits browsing-style use, not answers users will act on.
@@ -295,20 +307,18 @@ How a query flows, the repository layout and the design decisions behind it are 
 
 In order of priority:
 
-1. **Tenant isolation.** Tie a tenant, or document ACLs, to each API key and filter in the
-   store query, the way trust tiers already do.
-2. **A shared rate limiter** (Postgres or Redis) behind the existing `RateLimiter` protocol,
+1. **A shared rate limiter** (Postgres or Redis) behind the existing `RateLimiter` protocol,
    so limits hold across replicas, and the public demo's per-visitor limit across instances.
-3. **Independent labels.** A second annotator for the golden sets, and judge-check claims
-   taken from real answers, where the judge's disagreements live.
-4. **Cut the network time in front of generation.** Query embedding and reranking take about
+2. **Independent labels.** A second annotator for the golden sets, and judge-check claims
+   taken from real answers, where the judge's disagreements live. Add multi-turn questions,
+   to measure follow-up rewriting.
+3. **Cut the network time in front of generation.** Query embedding and reranking take about
    0.85 s over the network before the model starts, which is why streaming barely shortens
    time to first sentence. A self-hosted embedder and cross-encoder would cut it, and the
    reranker is also 90% of the cost.
-5. **Smaller items:** request body limits in the app, key expiry, resumable streams (event
-   ids), `halfvec` for models above 2,000 dimensions, job priorities, splitting only
-   questions that look multi-part, to spare the rest the split call's 0.7 s, and browser
-   tests for the web page.
+4. **Smaller items:** request body limits in the app, key expiry, resumable streams (event
+   ids), per-document permissions within a tenant, aging for job priorities, and splitting
+   only questions that look multi-part, to spare the rest the split call's 0.7 s.
 
 ## License
 

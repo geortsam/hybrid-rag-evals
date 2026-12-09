@@ -72,7 +72,7 @@ class InMemoryKeyStore:
 
 _COLUMNS = (
     "key_id, name, prefix, key_sha256, scopes, rate_limit_per_minute, created_at, "
-    "last_used_at, revoked_at"
+    "last_used_at, revoked_at, tenant"
 )
 
 
@@ -87,6 +87,7 @@ def _record(row: Sequence[Any]) -> ApiKeyRecord:
         created_at=row[6],
         last_used_at=row[7],
         revoked_at=row[8],
+        tenant=row[9],
     )
 
 
@@ -121,7 +122,7 @@ class PostgresKeyStore:
         async with self._pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO api_keys (key_id, name, prefix, key_sha256, scopes, "
-                "rate_limit_per_minute) VALUES (%s, %s, %s, %s, %s, %s)",
+                "rate_limit_per_minute, tenant) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 (
                     record.key_id,
                     record.name,
@@ -129,6 +130,7 @@ class PostgresKeyStore:
                     record.key_sha256,
                     list(record.scopes),
                     record.rate_limit_per_minute,
+                    record.tenant,
                 ),
             )
 

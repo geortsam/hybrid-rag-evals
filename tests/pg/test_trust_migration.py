@@ -32,10 +32,11 @@ async def test_rows_from_before_trust_tiers_are_tagged_official(
     store = await PostgresChunkStore.connect(pg_url, max_size=2)
     try:
         official: Metadata = {TRUST_KEY: "official"}
-        assert [h.chunk.doc_id for h in await store.lexical_search("refunds", 5, official)] == [
-            "billing"
-        ]
-        doc = await store.get_document("billing")
+        assert [
+            h.chunk.doc_id
+            for h in await store.lexical_search("refunds", 5, official, tenant="default")
+        ] == ["billing"]
+        doc = await store.get_document("billing", tenant="default")
         assert doc is not None and doc.metadata[TRUST_KEY] == "official"
         # The upgrade must not force re-embedding: the old fingerprint is still recognised.
         embedder = HashingEmbedder(DIMS)

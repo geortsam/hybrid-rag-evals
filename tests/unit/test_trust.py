@@ -75,12 +75,12 @@ async def test_trust_reaches_every_chunk_and_a_change_reingests() -> None:
     store = InMemoryChunkStore()
     pipeline = IngestionPipeline(store, HashingEmbedder(DIMS), CHUNKING)
     await pipeline.ingest([OFFICIAL, COMMUNITY])
-    hits = await store.lexical_search("refunds", 10)
+    hits = await store.lexical_search("refunds", 10, tenant="default")
     assert {h.chunk.doc_id: h.chunk.metadata[TRUST_KEY] for h in hits} == {
         "billing": "official",
         "forum": "community",
     }
-    doc = await store.get_document("forum")
+    doc = await store.get_document("forum", tenant="default")
     assert doc is not None and doc.metadata[TRUST_KEY] == "community"
     promoted = COMMUNITY.model_copy(update={"trust": "official"})
     [outcome] = await pipeline.ingest([promoted])

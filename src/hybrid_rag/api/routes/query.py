@@ -32,6 +32,7 @@ from hybrid_rag.generation.answerer import (
 )
 from hybrid_rag.observability.logging import get_logger, query_event
 from hybrid_rag.observability.timing import TraceRecorder
+from hybrid_rag.retrieval.condense import Turn
 
 router = APIRouter(prefix="/v1", tags=["query"])
 log = get_logger("hybrid_rag.query")
@@ -39,6 +40,10 @@ log = get_logger("hybrid_rag.query")
 _ERRORS: dict[int | str, dict[str, object]] = {503: {"model": ErrorResponse}}
 # no-cache: never store a stream; X-Accel-Buffering: tell nginx-style proxies not to buffer it.
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+def _history(body: QueryRequest) -> list[Turn]:
+    return [Turn(question=t.question, answer=t.answer) for t in body.history]
 
 
 def _response(rid: str, outcome: AnswerOutcome, include_trace: bool) -> QueryResponse:
@@ -50,6 +55,7 @@ def _response(rid: str, outcome: AnswerOutcome, include_trace: bool) -> QueryRes
         retrieval_confidence=outcome.retrieval.confidence,
         degraded=list(outcome.retrieval.degraded),
         subqueries=list(outcome.retrieval.subqueries),
+        standalone_question=outcome.standalone_question,
         verification=outcome.verification,
         trace=outcome.trace if include_trace else None,
     )
@@ -73,7 +79,7 @@ def _log_completed(question: str, outcome: AnswerOutcome, settings: Settings, **
 
 @router.post("/query", response_model=QueryResponse, responses=_ERRORS)
 async def query(
-    body: QueryRequest, request: Request, c: ContainerDep, _: QueryScope
+    body: QueryRequest, request: Request, c: ContainerDep, principal: QueryScope
 ) -> QueryResponse:
     """Grounded answer with inline ``[doc_id:chunk_id]`` citations, or an explicit abstention."""
     rid = request_id(request)
@@ -83,9 +89,13 @@ async def query(
         filters=body.filters,
         min_rerank_score=body.min_rerank_score,
         include_community=body.include_community,
+        tenant=principal.tenant,
+        history=_history(body),
         trace=TraceRecorder(request_id=rid),
     )
-    _log_completed(body.question, outcome, c.settings, streamed=False)
+    _log_completed(
+        body.question, outcome, c.settings, streamed=False, history_turns=len(body.history)
+    )
     return _response(rid, outcome, body.include_trace)
 
 
@@ -104,7 +114,11 @@ async def query(
     },
 )
 async def query_stream(
-    body: QueryRequest, request: Request, response: Response, c: ContainerDep, _: QueryScope
+    body: QueryRequest,
+    request: Request,
+    response: Response,
+    c: ContainerDep,
+    principal: QueryScope,
 ) -> StreamingResponse:
     """The grounded answer as server-sent events, one verified sentence at a time."""
     rid = request_id(request)
@@ -114,6 +128,8 @@ async def query_stream(
         filters=body.filters,
         min_rerank_score=body.min_rerank_score,
         include_community=body.include_community,
+        tenant=principal.tenant,
+        history=_history(body),
         trace=TraceRecorder(request_id=rid),
     )
     # Retrieve before the response starts, so failures up to here are ordinary HTTP errors
@@ -173,6 +189,7 @@ async def _events(
                     retrieval_confidence=first.retrieval.confidence,
                     degraded=list(first.retrieval.degraded),
                     subqueries=list(first.retrieval.subqueries),
+                    standalone_question=first.standalone_question,
                     generating=first.generating,
                 ),
             )
@@ -198,6 +215,7 @@ async def _events(
                         event.outcome,
                         settings,
                         streamed=True,
+                        history_turns=len(body.history),
                         stream={
                             "first_token_ms": _ms(stats.first_token_ms),
                             "first_sentence_ms": _ms(stats.first_sentence_ms),
@@ -220,13 +238,14 @@ def _ms(value: float | None) -> float | None:
 
 @router.post("/retrieve", response_model=RetrievalResult, responses=_ERRORS)
 async def retrieve(
-    body: RetrieveRequest, request: Request, c: ContainerDep, _: QueryScope
+    body: RetrieveRequest, request: Request, c: ContainerDep, principal: QueryScope
 ) -> RetrievalResult:
     """Retrieval only (no generation): scored candidates with full ranking lineage."""
     trace = TraceRecorder(request_id=request_id(request))
-    result = await c.retriever.retrieve(
-        RetrievalQuery(text=body.question, top_n=body.top_n, filters=body.filters), trace
+    query = RetrievalQuery(
+        text=body.question, top_n=body.top_n, filters=body.filters, tenant=principal.tenant
     )
+    result = await c.retriever.retrieve(query, trace)
     log.info(
         "retrieve.completed",
         n_candidates=len(result.candidates),

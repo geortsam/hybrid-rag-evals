@@ -19,6 +19,7 @@ from hybrid_rag.providers.llm import (
     replay_stream,
     text_pieces,
 )
+from hybrid_rag.retrieval.condense import CONDENSE_MARKER
 from hybrid_rag.retrieval.decompose import DECOMPOSE_MARKER
 from hybrid_rag.text import content_terms, word_tokens
 
@@ -36,6 +37,18 @@ def split_question(question: str) -> list[str]:
     ]
     parts = [p for p in parts if len(content_terms(p)) >= 2]
     return parts if len(parts) > 1 else [question]
+
+
+def condense_follow_up(conversation: str) -> str:
+    """A rule-based stand-in for rewriting a follow-up: one with fewer than three content
+    words is read as referring to the last question, and gets that question's words."""
+    lines = conversation.splitlines()
+    follow_up = next(ln for ln in reversed(lines) if ln.startswith("Follow-up: "))
+    follow_up = follow_up.removeprefix("Follow-up: ")
+    asked = [ln.removeprefix("User: ") for ln in lines if ln.startswith("User: ")]
+    if len(content_terms(follow_up)) >= 3 or not asked:
+        return follow_up
+    return f"{follow_up.rstrip('?. ')}: {asked[-1]}"
 
 
 def _usage(model: str, messages: Sequence[ChatMessage], text: str) -> TokenUsage:
@@ -61,6 +74,11 @@ class ExtractiveLLM:
         user = next((m.content for m in reversed(messages) if m.role == "user"), "")
         if messages and messages[0].content.startswith(DECOMPOSE_MARKER):
             text = json.dumps(split_question(user.removeprefix("Question: ")))
+            return Completion(
+                text=text, usage=_usage(self._model, messages, text), finish_reason="stop"
+            )
+        if messages and messages[0].content.startswith(CONDENSE_MARKER):
+            text = condense_follow_up(user)
             return Completion(
                 text=text, usage=_usage(self._model, messages, text), finish_reason="stop"
             )

@@ -3,8 +3,9 @@
 Design rules
 - Every model is frozen and rejects unknown fields: these objects cross layer boundaries and
   are written to eval reports, so silent mutation or typos must be impossible.
-- A chunk is addressed by ``doc_id:chunk_id``. That exact key is the citation syntax, the
-  storage key, and the join key in eval reports - one identity everywhere.
+- A chunk is addressed by ``doc_id:chunk_id``. That exact key is the citation syntax and
+  the join key in eval reports. Stores key it by tenant too (:func:`storage_id`), so two
+  tenants may use the same document id.
 - Scores from each retrieval stage are kept side by side on ``ScoredChunk`` so ranking
   decisions are debuggable after the fact instead of being collapsed into one float.
 """
@@ -29,6 +30,28 @@ from pydantic import (
 
 _DOC_ID_BODY = r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}"
 _CHUNK_ID_BODY = r"c\d{4,6}"
+_TENANT_BODY = r"[a-z0-9][a-z0-9_\-]{0,62}"
+
+TenantId = Annotated[str, StringConstraints(pattern=rf"^{_TENANT_BODY}$")]
+"""Whose data it is. Every document, API key and ingest job belongs to exactly one tenant,
+and a search only ever sees its own tenant's chunks."""
+
+DEFAULT_TENANT = "default"
+"""The tenant of single-tenant deployments, of keys without one, and of data from before
+tenants existed."""
+
+
+def storage_id(tenant: str, doc_id: str) -> str:
+    """How stores key a document: ``tenant/doc_id``, except in the default tenant, so data
+    written before tenants keeps its keys. Neither id can contain ``/``."""
+    return doc_id if tenant == DEFAULT_TENANT else f"{tenant}/{doc_id}"
+
+
+def split_storage_id(stored: str) -> tuple[str, str]:
+    """``(tenant, doc_id)`` of a stored document id."""
+    tenant, sep, doc_id = stored.partition("/")
+    return (tenant, doc_id) if sep else (DEFAULT_TENANT, stored)
+
 
 DocId = Annotated[str, StringConstraints(pattern=rf"^{_DOC_ID_BODY}$")]
 """Stable document id: caller-supplied, or ``sha256(normalized_text)[:16]`` when omitted."""
@@ -107,6 +130,11 @@ class Document(DomainModel):
     metadata: Metadata
     created_at: datetime
     updated_at: datetime
+    tenant: TenantId = DEFAULT_TENANT
+
+    @property
+    def storage_id(self) -> str:
+        return storage_id(self.tenant, self.doc_id)
 
 
 class IngestOutcome(DomainModel):
@@ -144,11 +172,21 @@ class Chunk(DomainModel):
         default=(), description="Markdown heading breadcrumb, e.g. ('Billing', 'Refunds')."
     )
     metadata: Metadata = Field(default_factory=dict)
+    tenant: TenantId = Field(
+        default=DEFAULT_TENANT,
+        exclude=True,
+        description="Not serialised: API responses only ever hold the caller's own chunks.",
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def key(self) -> str:
         return f"{self.doc_id}:{self.chunk_id}"
+
+    @property
+    def storage_key(self) -> str:
+        """The key stores use: unique across tenants, unlike :attr:`key`."""
+        return f"{storage_id(self.tenant, self.doc_id)}:{self.chunk_id}"
 
     def contextual_text(self) -> str:
         """Text with a title/section header, used for embedding and reranking.
@@ -232,6 +270,9 @@ class RetrievalQuery(DomainModel):
     )
     filters: Metadata = Field(
         default_factory=dict, description="Exact-match metadata filters (AND)."
+    )
+    tenant: TenantId = Field(
+        default=DEFAULT_TENANT, description="Only this tenant's chunks are searched."
     )
 
 
@@ -403,6 +444,7 @@ class Stage(StrEnum):
     FUSE = "fuse"
     RERANK = "rerank"
     DECOMPOSE = "decompose"
+    CONDENSE = "condense_question"
     GENERATE = "generate"
     VERIFY_CITATIONS = "verify_citations"
     REPAIR_CITATIONS = "repair_citations"

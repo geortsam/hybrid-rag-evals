@@ -1,4 +1,4 @@
-"""Command line: db, ingest, search, serve, worker, jobs, keys, embeddings and eval."""
+"""Command line: db, ingest, search, serve, worker, jobs, keys, embeddings, vectors and eval."""
 
 import asyncio
 import contextlib
@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import Annotated, TypeVar, cast
 
 import typer
+from pydantic import TypeAdapter, ValidationError
 
 from hybrid_rag import _async
 from hybrid_rag.auth.keys import SCOPES, ApiKeyRecord, Scope, generate_key
 from hybrid_rag.auth.store import PostgresKeyStore
 from hybrid_rag.config import Settings
-from hybrid_rag.domain.models import EmbeddingSpace, RetrievalQuery
+from hybrid_rag.domain.models import DEFAULT_TENANT, EmbeddingSpace, RetrievalQuery, TenantId
 from hybrid_rag.factory import build_reranker, build_retriever, build_space_router, build_store
 from hybrid_rag.ingestion.loaders import load_paths
 from hybrid_rag.ingestion.pipeline import IngestionPipeline
@@ -41,6 +42,13 @@ app.add_typer(
     embeddings_app,
     name="embeddings",
     help="Embedding spaces: switch embedding models without downtime (Postgres).",
+)
+vectors_app = typer.Typer(no_args_is_help=True)
+app.add_typer(
+    vectors_app,
+    name="vectors",
+    help="Passage vectors made ahead of time, for a process that ingests a fixed corpus at "
+    "startup.",
 )
 bench_app = typer.Typer(no_args_is_help=True)
 app.add_typer(bench_app, name="bench", help="Load testing: seed a large corpus, measure latency.")
@@ -229,6 +237,28 @@ def _key_json(record: ApiKeyRecord) -> str:
     return record.model_dump_json(exclude={"key_sha256"})
 
 
+_TENANT = TypeAdapter(TenantId)
+
+
+def _tenant(value: str) -> str:
+    try:
+        return _TENANT.validate_python(value)
+    except ValidationError:
+        raise typer.BadParameter(
+            "a tenant is 1-63 lowercase letters, digits, '-' or '_', starting with a letter "
+            "or digit"
+        ) from None
+
+
+TenantOption = Annotated[
+    str,
+    typer.Option(
+        callback=_tenant,
+        help="Whose documents: each key, document and job belongs to one tenant.",
+    ),
+]
+
+
 async def _key_store() -> PostgresKeyStore:
     s = Settings()
     if s.store.backend != "postgres":
@@ -249,9 +279,10 @@ def keys_create(
     rate_limit: Annotated[
         int | None, typer.Option(min=1, help="Requests per minute (default: server)")
     ] = None,
+    tenant: TenantOption = DEFAULT_TENANT,
 ) -> None:
     """Create a key. The key is printed once; only its hash is stored."""
-    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit)
+    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit, tenant=tenant)
 
     async def run() -> None:
         store = await _key_store()
@@ -305,16 +336,18 @@ def keys_static(
     name: Annotated[str, typer.Option()],
     scope: Annotated[list[str], typer.Option(help="query | ingest | admin (repeatable)")],
     rate_limit: Annotated[int | None, typer.Option(min=1)] = None,
+    tenant: TenantOption = DEFAULT_TENANT,
 ) -> None:
     """Generate a key for HRAG_AUTH__STATIC_KEYS (no database needed). Prints the key once
     and the settings entry, which holds only its hash."""
-    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit)
+    new = generate_key(name, _scopes(scope), rate_limit_per_minute=rate_limit, tenant=tenant)
     entry = {
         "name": new.record.name,
         "prefix": new.record.prefix,
         "key_sha256": new.record.key_sha256,
         "scopes": list(new.record.scopes),
         **({"rate_limit_per_minute": rate_limit} if rate_limit else {}),
+        **({"tenant": tenant} if tenant != DEFAULT_TENANT else {}),
     }
     typer.echo(json.dumps({"key": new.key, "static_key": entry}))
     typer.secho(
@@ -328,7 +361,10 @@ def _job_json(job: IngestJob) -> str:
     view = {
         "job_id": job.job_id,
         "status": job.status,
+        "tenant": job.tenant,
+        "priority": job.priority,
         "documents": len(job.documents),
+        "processed": job.processed,
         "attempts": f"{job.attempts}/{job.max_attempts}",
         "last_error": job.last_error,
         "submitted_by": job.submitted_by,
@@ -400,12 +436,16 @@ def jobs_list(
         str | None, typer.Option(help="queued | running | succeeded | failed")
     ] = None,
     limit: Annotated[int, typer.Option(min=1, max=1000)] = 50,
+    tenant: Annotated[
+        str | None,
+        typer.Option(callback=lambda v: v and _tenant(v), help="Only this tenant's jobs."),
+    ] = None,
 ) -> None:
-    """Recent jobs, newest first. ``--status failed`` is the dead-letter list."""
+    """Recent jobs of every tenant, newest first. ``--status failed`` is the dead-letter list."""
     if status not in (None, *STATUSES):
         raise typer.BadParameter(f"status must be one of {', '.join(STATUSES)}")
     chosen: JobStatus | None = status  # narrowed by the check above
-    for job in _async.run(_with_queue(lambda q: q.list(chosen, limit))):
+    for job in _async.run(_with_queue(lambda q: q.list(chosen, limit, tenant=tenant))):
         typer.echo(_job_json(job))
 
 
@@ -455,6 +495,7 @@ def db_migrate(
 @app.command()
 def ingest(
     paths: Annotated[list[Path], typer.Argument(exists=True)],
+    tenant: TenantOption = DEFAULT_TENANT,
 ) -> None:
     """Ingest files/directories (.md, .txt, .rst, .pdf). Idempotent per document."""
     s = Settings()
@@ -468,7 +509,7 @@ def ingest(
         router = build_space_router(s, store)
         try:
             pipeline = IngestionPipeline(store, router, s.chunking)
-            for outcome in await pipeline.ingest(load_paths(paths)):
+            for outcome in await pipeline.ingest(load_paths(paths), tenant=tenant):
                 typer.echo(outcome.model_dump_json())
         finally:
             await _close_router(router)
@@ -481,6 +522,7 @@ def ingest(
 def search(
     question: str,
     top_n: Annotated[int, typer.Option(min=1, max=50)] = 5,
+    tenant: TenantOption = DEFAULT_TENANT,
 ) -> None:
     """Run hybrid retrieval only (no generation) and print scored candidates as JSON."""
     s = Settings()
@@ -491,7 +533,8 @@ def search(
         try:
             retriever = build_retriever(s, store, router, build_reranker(s.reranker))
             trace = TraceRecorder()
-            result = await retriever.retrieve(RetrievalQuery(text=question, top_n=top_n), trace)
+            query = RetrievalQuery(text=question, top_n=top_n, tenant=tenant)
+            result = await retriever.retrieve(query, trace)
             typer.echo(
                 json.dumps(
                     {
@@ -584,6 +627,61 @@ async def _with_spaces(
 
 def _space_json(space: EmbeddingSpace, **extra: object) -> dict[str, object]:
     return {**space.model_dump(mode="json"), **extra}
+
+
+@vectors_app.command("build")
+def vectors_build(
+    paths: Annotated[list[Path], typer.Argument(exists=True)],
+    out: Annotated[Path, typer.Option("--out", "-o", help="The vector file to write.")],
+) -> None:
+    """Embed a corpus with the configured model and chunking, and save every passage's vector
+    for HRAG_EMBEDDING__VECTOR_FILE. Vectors already in OUT are reused rather than paid for
+    again, and ones no passage needs any more are dropped."""
+    from hybrid_rag.factory import build_embedder
+    from hybrid_rag.providers.vector_file import (
+        PrecomputedEmbedder,
+        VectorFileError,
+        load_vectors,
+        save_vectors,
+    )
+    from hybrid_rag.storage.memory import InMemoryChunkStore
+
+    s = Settings()
+    spec = s.embedding.model_copy(update={"vector_file": None})
+    model, dims, prefix = spec.model, spec.dimensions, spec.document_prefix
+    known: dict[str, list[float]] = {}
+    if out.is_file():
+        try:
+            known = load_vectors(out, model=model, dimensions=dims, document_prefix=prefix)
+        except VectorFileError as exc:
+            typer.secho(f"not reusing {out}: {exc}", err=True, fg="yellow")
+
+    async def run() -> PrecomputedEmbedder:
+        recorder = PrecomputedEmbedder(build_embedder(spec), known, record=True)
+        try:
+            pipeline = IngestionPipeline(InMemoryChunkStore(), recorder, s.chunking)
+            await pipeline.ingest(load_paths(paths))
+        finally:
+            await recorder.aclose()
+        return recorder
+
+    recorder = _async.run(run())
+    vectors = {k: recorder.vectors[k] for k in recorder.seen}
+    save_vectors(out, vectors, model=model, dimensions=dims, document_prefix=prefix)
+    typer.echo(
+        json.dumps(
+            {
+                "out": str(out),
+                "passages": len(recorder.seen),
+                "embedded": recorder.misses,
+                "reused": recorder.hits,
+                "dropped": len(set(known) - recorder.seen),
+                "bytes": out.stat().st_size,
+                "model": model,
+                "dimensions": dims,
+            }
+        )
+    )
 
 
 @embeddings_app.command("status")

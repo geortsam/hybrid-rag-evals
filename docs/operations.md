@@ -34,7 +34,10 @@ reference](api.md).
 [`vercel_app.py`](../vercel_app.py) runs the API as a Vercel Function, for a public demo rather
 than production:
 - It uses the in-memory store. Each function instance ingests the Orbitra v2 corpus at
-  startup, which takes a couple of seconds of embedding calls on a cold start.
+  startup, with the passages' vectors made ahead of time
+  ([`evals/vectors/`](../evals/vectors), `HRAG_EMBEDDING__VECTOR_FILE`), so a cold start
+  makes no embedding calls. Before, a cold start spent about 7 of its 14 s on 30-odd
+  embedding calls made one after another.
 - It answers with the Haiku setup from the benchmark, through OpenRouter.
 - Anyone may ask, 10 questions a minute per visitor (`HRAG_AUTH__PUBLIC_QUERY`).
 - No API key is configured, so nobody can ingest or delete documents.
@@ -44,6 +47,12 @@ environment variable, `OPENROUTER_API_KEY`. Use a key of its own with a credit l
 OpenRouter. Rate limits are per function instance, so that credit limit is the real cap on
 spending. Any `HRAG_*` variable set in the project overrides the entrypoint's defaults.
 `.vercelignore` keeps tests, docs and the other corpora out of the function.
+
+After changing the corpus, the chunking or the embedding model, rebuild the vectors with
+`python vercel_app.py` (it reads the OpenRouter key from `.env`; vectors already in the file
+are reused, so only new passages are paid for) and commit the file. A stale file still
+works, since passages missing from it are embedded live, but the slow cold start comes back,
+so a CI check (`pytest -m network`) fails until it is rebuilt.
 
 ### Database image
 
@@ -63,7 +72,8 @@ that matter most:
 | `HRAG_STORE__BACKEND` | `memory` | `postgres` for production. |
 | `HRAG_DATABASE__POOL_MAX_SIZE` | 10 | Connections per process; at least peak requests/s × 0.1. A pool of 10 capped one process at about 70 rps in the [load test](performance.md). |
 | `HRAG_DATABASE__PARALLEL_WORKERS_PER_QUERY` | 0 | `max_parallel_workers_per_gather` for this service's connections. 0 keeps each search in one process, which under load used about a third of the database CPU. Empty keeps the server's setting. |
-| `HRAG_EMBEDDING__KIND` / `MODEL` / `DIMENSIONS` | `openai_compatible` / `nomic-embed-text` / `768` | The current model. Changing it is a switch ([Switching embedding models](#switching-embedding-models)); `db migrate` refuses a model the database has no space for. |
+| `HRAG_EMBEDDING__KIND` / `MODEL` / `DIMENSIONS` | `openai_compatible` / `nomic-embed-text` / `768` | The current model. Changing it is a switch ([Switching embedding models](#switching-embedding-models)); `db migrate` refuses a model the database has no space for. Up to 4,000 dimensions; above 2,000 the index uses half precision ([models above 2,000 dimensions](#models-above-2000-dimensions)). |
+| `HRAG_EMBEDDING__VECTOR_FILE` | unset | Passage vectors made ahead of time by `hybrid-rag vectors build PATHS --out FILE`, for a process that ingests a fixed corpus at startup (the in-memory demo). Passages found there are not embedded again; a file made with another model, size or document prefix is ignored with a warning. Queries are always embedded live. |
 | `HRAG_EMBEDDING_NEXT__*` | unset | The second model during a switch, with the same fields. Every replica and worker needs it while its space exists. |
 | `HRAG_EMBEDDING__QUERY_PREFIX` / `DOCUMENT_PREFIX` | empty | For asymmetric models (nomic: `search_query: ` / `search_document: `). Part of the space: changing them is a switch too. |
 | `HRAG_SPACES__REFRESH_S` | 5 | How long a process trusts its view of the active space, so how quickly replicas follow a switch. |
@@ -80,6 +90,7 @@ that matter most:
 | `HRAG_GENERATION__INCLUDE_COMMUNITY_SOURCES` | `false` | Let answers use `trust: community` documents; requests can override it with `include_community`. |
 | `HRAG_GENERATION__CITATION_REPAIR_EXTRA_SOURCES` | `2` | Top-ranked passages a repair sees besides the ones already cited; set to `max_context_chunks` to resend all. |
 | `HRAG_GENERATION__DECOMPOSE_QUESTIONS` | `false` | Split a question that needs several facts into separate searches, searched and reranked concurrently. Adds one small model call before retrieval on every question (Haiku: p50 0.74 s) and about 40% to the cost of a hosted reranker. Turn on when users ask questions that combine facts from different documents ([measured effect](evaluation.md#question-splitting)). |
+| `HRAG_GENERATION__HISTORY_TURNS` | 4 | Earlier turns of a conversation used to rewrite a follow-up question, the most recent ones ([follow-up questions](api.md#follow-up-questions)). |
 | `HRAG_GENERATION__MAX_QUESTION_PARTS` / `DECOMPOSE_KEEP_WHOLE` | 3 / `true` | The most parts a question is split into; whether the whole question is still searched, leading the merge, so a bad split cannot push out what it finds. |
 | `HRAG_GENERATION__MAX_CONCURRENCY` | 8 | Per-process limit on concurrent LLM calls. 8 protects a local GPU server and caps a process at about 10 requests/s; for hosted models use peak rps × p95 generation time, e.g. 128. |
 | `HRAG_FAKE_LATENCY__EMBED_MS` / `RERANK_MS` / `GENERATE_MS` | unset | Load tests only: (median, p95) delays for the fake providers, e.g. `[392,449]`. Refused with real providers. |
@@ -90,7 +101,7 @@ that matter most:
 | `HRAG_AUTH__REQUESTS_PER_MINUTE` / `BURST` | 60 / 20 | Per-key token bucket, per API replica. A key can override the rate. |
 | `HRAG_AUTH__PUBLIC_QUERY` / `PUBLIC_REQUESTS_PER_MINUTE` | `false` / 10 | With auth on, callers without a key may use the query routes, limited per client address. Ingest and delete still need a key. |
 | `HRAG_AUTH__CLIENT_IP_HEADER` | unset | The header a trusted proxy puts the caller's address in (Vercel: `x-real-ip`). Unset: the connection's address. Only set it behind a proxy that overwrites the header. |
-| `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. |
+| `HRAG_AUTH__STATIC_KEYS` | `[]` | JSON list of keys by hash, from `hybrid-rag keys static`, for deployments without a key table. An entry's `tenant` defaults to `default` ([tenants](api.md#authentication-and-rate-limits)). |
 | `HRAG_UI__ENABLED` | `true` | Serve [the web page](api.md#the-web-page) at `/` and its files under `/ui`. `false` leaves the API only. |
 | `HRAG_UI__TITLE` / `EXAMPLE_QUESTIONS` | `Hybrid RAG` / `[]` | The page's name, and up to 8 questions offered on the empty page, as a JSON list. |
 | `HRAG_LOG_QUERY_TEXT` | `false` | Questions often contain personal data; by default only a length and hash are logged. |
@@ -117,7 +128,7 @@ provider-reported part from the estimate (`cost.reported_usd`).
 ```bash
 curl -s localhost:8000/v1/ingest -H "Authorization: Bearer $HRAG_KEY" \
   -H 'content-type: application/json' -d @docs.json            # {"job_id": "...", "status": "queued", "status_url": "/v1/jobs/..."}
-curl -s localhost:8000/v1/jobs/$JOB -H "Authorization: Bearer $HRAG_KEY"   # queued → running → succeeded, with per-document outcomes
+curl -s localhost:8000/v1/jobs/$JOB -H "Authorization: Bearer $HRAG_KEY"   # queued → running (progress per document) → succeeded
 ```
 
 `?wait=true` ingests within the request and returns the outcomes directly (200), which is
@@ -136,6 +147,15 @@ stateDiagram-v2
 
 - **Claims never collide.** Workers claim with `FOR UPDATE SKIP LOCKED`, so any number of
   them can poll the same table. Scale with `docker compose up -d --scale worker=3`.
+- **Urgent batches go first.** A request's `priority` (−10 to 10, default 0) orders the
+  queue: workers take the highest priority, then the oldest job. There is no aging, so a
+  steady stream of high-priority jobs can hold low-priority ones back indefinitely.
+- **Progress is per document.** While a job runs, `GET /v1/jobs/{id}` reports
+  `progress: {done, total}` and, in `result`, the outcome of each document finished so far.
+  A retried job starts its count again; documents finished before the retry are skipped as
+  unchanged.
+- **Jobs belong to a tenant.** A job ingests into its key's tenant, and only keys of that
+  tenant can see it.
 - **Crashes are recovered by leases.** A worker holds a lease (`HRAG_INGEST__LEASE_S`) and
   renews it every third of that time while it works. If the worker dies, the lease runs out and
   another worker takes the job. Every claim counts as an attempt, so a job that kills its worker
@@ -211,6 +231,16 @@ stateDiagram-v2
 The cost is one embedding pass over the corpus, plus a second embedding call per ingest
 while two spaces are live.
 
+### Models above 2,000 dimensions
+
+pgvector's HNSW index holds up to 2,000 dimensions of full precision. A space above that,
+such as `text-embedding-3-large` at 3,072, is indexed on `embedding::halfvec(n)` instead:
+16-bit floats, up to 4,000 dimensions, at half the index size. Only the candidate search
+runs at half precision; the scores returned and fused are computed from the stored full
+vectors, so they match the in-memory store to 1e-6 (tested at 3,072). Nothing changes in
+the switch procedure; `embeddings create` picks the index type from the size. Above 4,000
+dimensions, shorten the vectors first (Matryoshka models allow it).
+
 ## Observability
 
 Logs are one JSON object per line on stdout, and every event during a request carries its
@@ -257,6 +287,8 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 - With `HRAG_AUTH__PUBLIC_QUERY`, callers without a key get the `query` scope only, rate
   limited per client address; limit buckets for addresses are dropped once they refill, so
   their number stays bounded.
+- Each key belongs to a tenant and sees only that tenant's documents and jobs; the filter is
+  in every store query, and database constraints tie each row's id to its tenant.
 - Each key has scopes (`query`, `ingest`, `admin`) and a token-bucket rate limit. Generation
   is capped per process (`HRAG_GENERATION__MAX_CONCURRENCY`), so a burst cannot exhaust a
   local GPU server.
@@ -280,6 +312,5 @@ needs repair), a non-empty `degraded` list, and per-stage p95.
 **Not covered here; deploy or build these:**
 - TLS: terminate it at the proxy or ingress.
 - A request body size limit: document text has no maximum, so set one at the proxy.
-- Tenant isolation: every key with `query` scope sees every official document.
 - Key expiry (rotate by revoking and recreating) and an audit log beyond the structured logs.
 - Dependency and image scanning: not part of CI.

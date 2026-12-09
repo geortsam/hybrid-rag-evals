@@ -130,12 +130,18 @@ class HybridRetriever:
         trace.add_usage(emb.usage)
         with trace.stage(Stage.RETRIEVE_DENSE):
             return await self._store.dense_search(
-                emb.vectors[0], self._s.dense_k, query.filters, space_id=space.space_id
+                emb.vectors[0],
+                self._s.dense_k,
+                query.filters,
+                space_id=space.space_id,
+                tenant=query.tenant,
             )
 
     async def _lexical(self, query: RetrievalQuery, trace: TraceRecorder) -> list[SearchHit]:
         with trace.stage(Stage.RETRIEVE_LEXICAL):
-            return await self._store.lexical_search(query.text, self._s.lexical_k, query.filters)
+            return await self._store.lexical_search(
+                query.text, self._s.lexical_k, query.filters, tenant=query.tenant
+            )
 
     async def retrieve(
         self, query: RetrievalQuery, trace: TraceRecorder | None = None

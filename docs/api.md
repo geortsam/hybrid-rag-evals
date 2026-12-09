@@ -8,8 +8,8 @@ abstains; authentication; the web page. Running the service is covered in
 
 | Method & path | Purpose |
 |---|---|
-| `POST /v1/ingest` | Queue up to 256 documents: **202** with a job. `?wait=true` ingests within the request (200). Idempotent: unchanged documents are skipped without re-embedding. |
-| `GET /v1/jobs/{job_id}`, `GET /v1/jobs?status=` | An ingest job's status and per-document outcomes; recent jobs, `status=failed` being the dead-letter list. |
+| `POST /v1/ingest` | Queue up to 256 documents: **202** with a job. `priority` (−10 to 10, default 0) puts urgent batches first. `?wait=true` ingests within the request (200). Idempotent: unchanged documents are skipped without re-embedding. |
+| `GET /v1/jobs/{job_id}`, `GET /v1/jobs?status=` | An ingest job's status, its progress document by document while it runs, and each document's outcome; recent jobs, `status=failed` being the dead-letter list. |
 | `POST /v1/query` | Grounded answer with citations, or an explicit abstention. |
 | `POST /v1/query/stream` | The same answer as server-sent events, one verified sentence at a time. |
 | `POST /v1/retrieve` | Retrieval only: scored candidates with dense, lexical, RRF and rerank lineage. |
@@ -52,12 +52,42 @@ The full response also carries:
 - `subqueries`: the searches run when the question was split into parts
   (`HRAG_GENERATION__DECOMPOSE_QUESTIONS`), the question itself first; empty when it was
   searched whole;
+- `standalone_question`: with `history`, the follow-up as rewritten and searched
+  ([follow-up questions](#follow-up-questions));
 - `verification`: what the citation checker removed or dropped;
 - `trace`: per-stage timings, token usage and cost, unless `include_trace: false`.
 
 Errors use one JSON shape `{request_id, error, detail}`. A model outage returns 503
 `upstream_model_unavailable`. Internal details such as upstream URLs and SQL errors are logged
 and never returned.
+
+## Follow-up questions
+
+The server keeps no conversation. To ask a follow-up, send the earlier turns with it, oldest
+first:
+
+```bash
+curl -s localhost:8000/v1/query -H 'content-type: application/json' -d '{
+  "question": "and how is that plan priced?",
+  "history": [{"question": "Which plan do I need for SAML SSO?",
+               "answer": "SAML SSO is part of the Enterprise plan. [plans:c0002]"}]
+}' | jq '.standalone_question'
+```
+
+- **The follow-up is rewritten first.** One small model call turns it into a question that
+  stands on its own, here something like "How is the Enterprise plan priced?". That question
+  is returned as `standalone_question` (and in the stream's `retrieval` event), and it is
+  what gets searched, split and answered.
+- **Earlier answers only explain the question.** They are used to work out what "it" or
+  "that plan" means, and never reach the answer prompt, so nothing in them can be repeated
+  as fact without a passage behind it.
+- **Bounded.** Up to 20 turns can be sent; the last `HRAG_GENERATION__HISTORY_TURNS` (4) are
+  used, each answer clipped to 600 characters for the rewrite. Requests without `history`
+  make no extra call. The trace shows the rewrite as `condense_question`.
+- **Best-effort.** If the rewrite fails or returns nothing usable, the question is searched
+  as asked.
+- Send each earlier turn's `standalone_question`, when there is one, as its `question`. Then
+  a third follow-up does not depend on resolving the second. The web page does this.
 
 ## Streaming answers
 
@@ -88,7 +118,7 @@ data: { …the same body as POST /v1/query… }
 
 | Event | When | Data |
 |---|---|---|
-| `retrieval` | First, before the model is called | The passages the answer will be grounded in, and `subqueries` if the question was split. `cited` is false until `done`. `generating: false` means the gate abstained and `done` follows at once. |
+| `retrieval` | First, before the model is called | The passages the answer will be grounded in, `subqueries` if the question was split, and `standalone_question` if a follow-up was rewritten. `cited` is false until `done`. `generating: false` means the gate abstained and `done` follows at once. |
 | `sentence` | Each time a sentence is final and cited | `index`, `text`, `citations`, and `separator` ("", " " or a newline): appending `separator + text` rebuilds `answer.text`. |
 | `revised` | At most once, after the stream | A citation repair improved the answer. Its `answer` replaces everything streamed so far. |
 | `done` | Last | Exactly the `POST /v1/query` response for the same model output. |
@@ -181,6 +211,24 @@ hybrid-rag keys static --name edge --scope query               # a key for HRAG_
 Keys look like `hrag_1a2b3c4d_…`. The 8-character prefix is a public handle, used in logs and
 in `keys list`. Only a SHA-256 of the key is stored, and keys are compared in constant time.
 
+**Tenants.** Every key belongs to a tenant: `default`, unless it was created with
+`--tenant`. Everything a key does stays inside its tenant. It ingests into it, searches and
+answers from its documents only, and sees only its own jobs; another tenant's document or
+job is reported as not found (404). Tenants can use the same `doc_id` without touching each
+other. The filter is part of every store query, as trust tiers are, so another tenant's
+passages are never candidates, for the answer or for the confidence gate.
+
+```bash
+hybrid-rag keys create --name acme-app --scope query --tenant acme
+hybrid-rag keys static --name acme-edge --scope query --tenant acme   # adds "tenant" to the entry
+hybrid-rag ingest docs/acme --tenant acme                             # also: search, jobs list
+```
+
+Tenant names are lowercase letters, digits, `-` and `_`, up to 63 characters. Existing data
+belongs to `default` after migration 0006, without being rewritten. One thing is shared: BM25
+term statistics (how common each word is) are computed over all tenants, so one tenant's
+documents shift another's lexical scores slightly, though never what it can see.
+
 | Status | `error` | When |
 |---|---|---|
 | 401 | `unauthorized` | No key, a malformed or unknown key, or a revoked key. Sent with `WWW-Authenticate: Bearer`. |
@@ -217,6 +265,9 @@ CSS and JavaScript in `src/hybrid_rag/ui/`: no build step, and no third-party co
 - **Links to a question.** After asking, the address becomes `/#q=<question>`, and opening
   it asks again. Browsers do not send the fragment to the server, so questions stay out of
   access logs.
+- **Follow-ups.** Once an answer is done, the box asks for a follow-up. The page sends the
+  earlier turns with it (up to 8), lists them above the answer, and says what was searched
+  when the question was rewritten. "New conversation", or reloading the page, starts over.
 - **Keys.** With auth on, and questions not open to everyone, the page asks for a key with
   the `query` scope and keeps it for the tab (`sessionStorage`), or on the device if
   "Remember" is ticked. A 401 asks again and
@@ -235,6 +286,10 @@ Referrer-Policy: no-referrer
 ```
 
 There is no inline script or style, and the client inserts text from the server as text,
-never as HTML; tests check both. `HRAG_UI__ENABLED=false` turns the page off,
+never as HTML; tests check both. Browser tests drive the page in headless Chromium against a
+real server with the offline models (`pytest -m browser`): streaming, citations and the lines
+to their passages, the plain answer matching the streamed one, abstentions, follow-ups,
+themes, the key prompt and a phone-sized screen. Every one of them also fails on a console
+error, an uncaught exception or a policy violation. `HRAG_UI__ENABLED=false` turns the page off,
 `HRAG_UI__TITLE` names it, and `HRAG_UI__EXAMPLE_QUESTIONS` offers questions on the empty
 page ([configuration](operations.md#configuration)).

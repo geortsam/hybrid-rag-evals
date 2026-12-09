@@ -185,7 +185,7 @@ async def test_model_outage_is_a_503_with_request_id() -> None:
 
 class ExplodingStore(InMemoryChunkStore):
     async def lexical_search(
-        self, query: str, k: int, filters: Metadata | None = None
+        self, query: str, k: int, filters: Metadata | None = None, *, tenant: str
     ) -> list[SearchHit]:
         raise RuntimeError("bug")
 

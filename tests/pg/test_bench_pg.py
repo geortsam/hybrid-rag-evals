@@ -37,7 +37,7 @@ def test_bench_seed_fills_postgres_and_rebuilds_the_index(
     async def check() -> tuple[int, bool]:
         store = await PostgresChunkStore.connect(migrated_url, max_size=1)
         try:
-            synthetic = await store.count_chunks("synthetic-000019")
+            synthetic = await store.count_chunks("synthetic-000019", tenant="default")
             return synthetic, (await store.space_status(1)).complete
         finally:
             await store.close()

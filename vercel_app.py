@@ -1,7 +1,10 @@
 """Vercel entrypoint: the public demo, on the in-memory store with real models.
 
-Every function instance starts empty and ingests the Orbitra v2 corpus at startup (a couple
-of seconds, and a hundredth of a cent of embeddings), then answers through OpenRouter.
+Every function instance starts empty and ingests the Orbitra v2 corpus at startup, then
+answers through OpenRouter. The passages' vectors ship with the function
+(``evals/vectors/``), so a cold start embeds nothing; a passage missing from the file (after
+a corpus or chunking change) is embedded live, just more slowly. Rebuild the file with
+``python vercel_app.py`` (it reads the OpenRouter key from ``.env``).
 Anyone may ask, within a limit per visitor; adding or deleting documents needs an API key,
 and none is configured, so the corpus cannot be changed.
 
@@ -19,6 +22,9 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))  # whether or not the package was installed
 
+CORPUS = ROOT / "evals" / "corpus" / "orbitra_v2"
+VECTORS = ROOT / "evals" / "vectors" / "orbitra_v2.text-embedding-3-small.json.gz"
+
 EXAMPLES = [
     "My requests fail with ORB-4012. Who can create a replacement token?",
     "Which plan do I need for SAML SSO, and how is that plan priced?",
@@ -34,6 +40,7 @@ DEMO = {
     "HRAG_EMBEDDING__BASE_URL": "https://openrouter.ai/api/v1",
     "HRAG_EMBEDDING__MODEL": "openai/text-embedding-3-small",
     "HRAG_EMBEDDING__DIMENSIONS": "1536",
+    "HRAG_EMBEDDING__VECTOR_FILE": str(VECTORS),
     "HRAG_RERANKER__KIND": "http",
     "HRAG_RERANKER__API_STYLE": "cohere",
     "HRAG_RERANKER__BASE_URL": "https://openrouter.ai/api",
@@ -67,4 +74,9 @@ if openrouter_key := os.environ.get("OPENROUTER_API_KEY"):
 
 from hybrid_rag.api.app import create_app  # noqa: E402  (settings come from the environment)
 
-app = create_app(preload=[ROOT / "evals" / "corpus" / "orbitra_v2"])
+app = create_app(preload=[CORPUS])
+
+if __name__ == "__main__":
+    from hybrid_rag.cli import app as cli
+
+    cli(["vectors", "build", str(CORPUS), "--out", str(VECTORS)])

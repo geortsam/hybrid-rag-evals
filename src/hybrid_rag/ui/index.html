@@ -53,7 +53,10 @@
             <label class="check"><input type="checkbox" id="opt-stream" checked><span>Stream the answer</span></label>
             <label class="check"><input type="checkbox" id="opt-community"><span>Include community pages</span></label>
           </div>
-          <button class="primary" id="ask-button" type="submit">Ask</button>
+          <div class="actions">
+            <button class="quiet" id="new-conversation" type="button" hidden>New conversation</button>
+            <button class="primary" id="ask-button" type="submit">Ask</button>
+          </div>
         </div>
         <div class="progress" id="progress" aria-hidden="true"></div>
       </form>
@@ -64,9 +67,14 @@
       </div>
     </section>
 
+    <section class="earlier" id="earlier" hidden aria-labelledby="earlier-title">
+      <h2 class="earlier-title" id="earlier-title">Earlier in this conversation</h2>
+      <ol class="turns" id="turns"></ol>
+    </section>
     <section class="result" id="result" hidden aria-labelledby="asked">
       <div class="answer-col">
         <h2 class="asked" id="asked"></h2>
+        <p class="searched-as" id="searched-as" hidden></p>
         <p class="phase" id="phase" aria-live="polite"></p>
         <div class="answer" id="answer"></div>
         <div class="abstention" id="abstention" hidden></div>

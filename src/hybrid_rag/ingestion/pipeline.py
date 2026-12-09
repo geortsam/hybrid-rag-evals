@@ -6,10 +6,11 @@ switch) and written with all their vectors in one transaction.
 
 import asyncio
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 
 from hybrid_rag.domain.models import (
+    DEFAULT_TENANT,
     Chunk,
     ChunkingConfig,
     Document,
@@ -25,6 +26,9 @@ from hybrid_rag.storage.base import ChunkStore, SpacesChangedError
 from hybrid_rag.text import normalize_text, sha256_hex
 
 _WRITE_ATTEMPTS = 3  # a space appearing between reading the spaces and writing is rare
+
+Progress = Callable[[int, IngestOutcome], Awaitable[None]]
+"""Called after each document with how many are done and that document's outcome."""
 
 
 class IngestError(ValueError):
@@ -95,14 +99,25 @@ class IngestionPipeline:
         return fingerprint(doc, content_sha256, config)
 
     async def ingest(
-        self, docs: Sequence[DocumentIn], chunking: ChunkingConfig | None = None
+        self,
+        docs: Sequence[DocumentIn],
+        chunking: ChunkingConfig | None = None,
+        *,
+        tenant: str = DEFAULT_TENANT,
+        on_progress: Progress | None = None,
     ) -> list[IngestOutcome]:
+        """Ingest into ``tenant``, one document at a time, reporting each to ``on_progress``."""
         explicit = [d.doc_id for d in docs if d.doc_id is not None]
         dupes = sorted({i for i in explicit if explicit.count(i) > 1})
         if dupes:
             raise IngestError(f"duplicate doc_id in batch: {dupes}")
         cfg = chunking or self._chunking
-        return [await self.ingest_one(d, cfg) for d in docs]
+        outcomes: list[IngestOutcome] = []
+        for d in docs:
+            outcomes.append(await self.ingest_one(d, cfg, tenant=tenant))
+            if on_progress is not None:
+                await on_progress(len(outcomes), outcomes[-1])
+        return outcomes
 
     async def _unchanged(
         self, doc: DocumentIn, sha: str, config: ChunkingConfig, existing: Document, fp: str
@@ -113,11 +128,15 @@ class IngestionPipeline:
         # Upgrade the stored fingerprint in place instead of re-embedding everything.
         for space in await self._spaces.spaces():
             if existing.ingest_fingerprint == legacy_fingerprint(doc, sha, config, space):
-                await self._store.set_fingerprint(existing.doc_id, existing.ingest_fingerprint, fp)
+                await self._store.set_fingerprint(
+                    existing.doc_id, existing.ingest_fingerprint, fp, tenant=existing.tenant
+                )
                 return True
         return False
 
-    async def ingest_one(self, doc: DocumentIn, config: ChunkingConfig) -> IngestOutcome:
+    async def ingest_one(
+        self, doc: DocumentIn, config: ChunkingConfig, *, tenant: str = DEFAULT_TENANT
+    ) -> IngestOutcome:
         text = normalize_text(doc.text)
         if not text.strip():
             raise IngestError(f"document {doc.doc_id or doc.title!r} is empty after normalisation")
@@ -125,12 +144,12 @@ class IngestionPipeline:
         doc_id = doc.doc_id or sha[:16]
         fp = self.fingerprint(doc, sha, config)
 
-        existing = await self._store.get_document(doc_id)
+        existing = await self._store.get_document(doc_id, tenant=tenant)
         if existing is not None and await self._unchanged(doc, sha, config, existing, fp):
             return IngestOutcome(
                 doc_id=doc_id,
                 content_sha256=sha,
-                chunk_count=await self._store.count_chunks(doc_id),
+                chunk_count=await self._store.count_chunks(doc_id, tenant=tenant),
                 status="unchanged",
             )
 
@@ -143,6 +162,7 @@ class IngestionPipeline:
             config=config,
             metadata=doc.stored_metadata(),
             tokenizer=self._tokenizer,
+            tenant=tenant,
         )
         now = self._clock()
         document = Document(
@@ -155,6 +175,7 @@ class IngestionPipeline:
             metadata=doc.stored_metadata(),
             created_at=existing.created_at if existing else now,
             updated_at=now,
+            tenant=tenant,
         )
         await self._write(document, chunks)
         return IngestOutcome(

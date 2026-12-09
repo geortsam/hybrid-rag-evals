@@ -42,6 +42,22 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -m pg
 
+  browser:
+    name: web page in Chromium (Playwright), demo vectors up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev,browser]"
+      - run: playwright install --with-deps chromium
+      # Separate runs: Playwright's sync API and the async tests can't share an event loop.
+      - run: pytest -m browser
+      # Downloads the cl100k tokenizer to chunk the demo corpus as the demo does.
+      - run: pytest -m network
+
   eval-gate:
     name: offline eval regression gate
     runs-on: ubuntu-latest

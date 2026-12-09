@@ -42,8 +42,8 @@ async def test_key_table_lifecycle(migrated_url: str) -> None:
             assert (await cur.fetchone()) == (0,)  # the plaintext key is not stored
             with pytest.raises(psycopg.errors.CheckViolation):
                 await conn.execute(
-                    "INSERT INTO api_keys (key_id, name, prefix, key_sha256, scopes) "
-                    "VALUES ('x', 'x', 'abcdef12', %s, ARRAY['superuser'])",
+                    "INSERT INTO api_keys (key_id, name, prefix, key_sha256, scopes, tenant) "
+                    "VALUES ('x', 'x', 'abcdef12', %s, ARRAY['superuser'], 'default')",
                     ("0" * 64,),
                 )
     finally:

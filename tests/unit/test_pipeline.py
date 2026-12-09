@@ -48,7 +48,7 @@ async def test_content_change_updates_and_preserves_created_at(
     changed = CORPUS[0].model_copy(update={"text": CORPUS[0].text + "\nNew sentence here."})
     [outcome] = await pipeline.ingest([changed])
     assert outcome.status == "updated"
-    stored = await memory_store.get_document("billing")
+    stored = await memory_store.get_document("billing", tenant="default")
     assert stored is not None
     assert stored.created_at == created
     assert stored.updated_at == clock.now
@@ -98,15 +98,17 @@ async def test_fingerprints_from_before_embedding_spaces_are_upgraded_in_place(
     embedder = HashingEmbedder(256)
     pipeline = IngestionPipeline(memory_store, embedder, chunking)
     await pipeline.ingest([CORPUS[0]])
-    stored = await memory_store.get_document(CORPUS[0].doc_id or "")
+    stored = await memory_store.get_document(CORPUS[0].doc_id or "", tenant="default")
     assert stored is not None
     sha = stored.content_sha256
     legacy = legacy_fingerprint(CORPUS[0], sha, chunking, spec_of(embedder))
-    assert await memory_store.set_fingerprint(stored.doc_id, stored.ingest_fingerprint, legacy)
+    assert await memory_store.set_fingerprint(
+        stored.doc_id, stored.ingest_fingerprint, legacy, tenant="default"
+    )
     calls = embedder.calls
     [outcome] = await pipeline.ingest([CORPUS[0]])
     assert outcome.status == "unchanged" and embedder.calls == calls  # nothing re-embedded
-    upgraded = await memory_store.get_document(stored.doc_id)
+    upgraded = await memory_store.get_document(stored.doc_id, tenant="default")
     assert upgraded is not None
     assert upgraded.ingest_fingerprint == fingerprint(CORPUS[0], sha, chunking)
 
@@ -130,7 +132,7 @@ async def test_stored_chunks_carry_title_and_metadata(
     pipeline: IngestionPipeline, memory_store: InMemoryChunkStore
 ) -> None:
     await pipeline.ingest(CORPUS)
-    hits = await memory_store.lexical_search("refund", 5)
+    hits = await memory_store.lexical_search("refund", 5, tenant="default")
     assert hits[0].chunk.doc_title == "Billing"
     assert hits[0].chunk.metadata == {"team": "finance", "trust": "official"}
     assert hits[0].chunk.section_path == ("Billing", "Refunds")

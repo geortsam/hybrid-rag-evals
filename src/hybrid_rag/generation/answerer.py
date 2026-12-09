@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from hybrid_rag.config import AbstentionSettings, GenerationSettings
 from hybrid_rag.domain.models import (
+    DEFAULT_TENANT,
     TRUST_KEY,
     AbstentionReason,
     CitationVerification,
@@ -49,6 +50,7 @@ from hybrid_rag.observability.logging import get_logger
 from hybrid_rag.observability.timing import TraceRecorder
 from hybrid_rag.providers.base import ProviderError
 from hybrid_rag.providers.llm import Completion, LLMProvider, stream_completion
+from hybrid_rag.retrieval.condense import QuestionCondenser, Turn
 from hybrid_rag.retrieval.decompose import QueryDecomposer
 from hybrid_rag.retrieval.hybrid import Retriever
 
@@ -62,6 +64,7 @@ class AnswerOutcome:
     context: tuple[ScoredChunk, ...]  # passages actually shown to the model
     verification: CitationVerification | None  # None when generation was skipped
     trace: QueryTrace
+    standalone_question: str | None = None  # what was searched, when history was given
 
 
 # ------------------------------------------------------------------ stream events ---
@@ -74,6 +77,7 @@ class RetrievalEvent:
     retrieval: RetrievalResult
     context: tuple[ScoredChunk, ...]
     generating: bool  # False: the gate abstained; DoneEvent follows with no sentences
+    standalone_question: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +116,7 @@ class _Prepared:
     context: tuple[ScoredChunk, ...]
     prompt: Prompt | None  # None when the gate abstained
     gate: AbstentionReason | None
+    standalone: str | None = None  # the rewritten follow-up, when history was given
 
 
 class GroundedAnswerer:
@@ -131,6 +136,7 @@ class GroundedAnswerer:
         self._pricing = pricing or PriceTable()
         self._slots = asyncio.Semaphore(generation.max_concurrency)
         self._decomposer = QueryDecomposer(llm, max_parts=generation.max_question_parts)
+        self._condenser = QuestionCondenser(llm, max_turns=generation.history_turns)
 
     async def answer(
         self,
@@ -140,11 +146,15 @@ class GroundedAnswerer:
         filters: Metadata | None = None,
         min_rerank_score: float | None = None,
         include_community: bool | None = None,
+        tenant: str = DEFAULT_TENANT,
+        history: Sequence[Turn] = (),
         trace: TraceRecorder | None = None,
     ) -> AnswerOutcome:
+        """Answer from ``tenant``'s documents only. With ``history`` (earlier turns of a
+        conversation), the question is first rewritten to stand on its own."""
         trace = trace or TraceRecorder()
         prep = await self._prepare(
-            question, top_n, filters, min_rerank_score, include_community, trace
+            question, top_n, filters, min_rerank_score, include_community, tenant, history, trace
         )
         if prep.prompt is None:
             return self._gated(prep, trace)
@@ -156,7 +166,7 @@ class GroundedAnswerer:
         answer, verification = await self._repair(
             prep.prompt, completion.text, answer, verification, trace
         )
-        return self._outcome(answer, prep.retrieval, prep.context, verification, trace)
+        return self._outcome(answer, prep, verification, trace)
 
     async def answer_stream(
         self,
@@ -166,6 +176,8 @@ class GroundedAnswerer:
         filters: Metadata | None = None,
         min_rerank_score: float | None = None,
         include_community: bool | None = None,
+        tenant: str = DEFAULT_TENANT,
+        history: Sequence[Turn] = (),
         trace: TraceRecorder | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """Like :meth:`answer`, as events: retrieval, sentences as they verify, done.
@@ -178,9 +190,14 @@ class GroundedAnswerer:
         """
         trace = trace or TraceRecorder()
         prep = await self._prepare(
-            question, top_n, filters, min_rerank_score, include_community, trace
+            question, top_n, filters, min_rerank_score, include_community, tenant, history, trace
         )
-        yield RetrievalEvent(prep.retrieval, prep.context, generating=prep.prompt is not None)
+        yield RetrievalEvent(
+            prep.retrieval,
+            prep.context,
+            generating=prep.prompt is not None,
+            standalone_question=prep.standalone,
+        )
         if prep.prompt is None:
             yield DoneEvent(self._gated(prep, trace), StreamStats(None, None, 0))
             return
@@ -220,7 +237,7 @@ class GroundedAnswerer:
         final, verification = await self._repair(prep.prompt, raw, answer, verification, trace)
         if verification.repaired or diverged:
             yield RevisedEvent(final)
-        outcome = self._outcome(final, prep.retrieval, prep.context, verification, trace)
+        outcome = self._outcome(final, prep, verification, trace)
         yield DoneEvent(outcome, StreamStats(first_token, first_sentence, early))
 
     def answer_filters(self, filters: Metadata | None, include_community: bool | None) -> Metadata:
@@ -246,14 +263,23 @@ class GroundedAnswerer:
         filters: Metadata | None,
         min_rerank_score: float | None,
         include_community: bool | None,
+        tenant: str,
+        history: Sequence[Turn],
         trace: TraceRecorder,
     ) -> _Prepared:
-        """Retrieve (per part, if the question splits), apply the abstention gate, and build
-        the prompt. The prompt always carries the original question."""
+        """Rewrite a follow-up to stand alone, retrieve (per part, if the question splits),
+        apply the abstention gate, and build the prompt. The prompt carries the question as
+        asked, or as rewritten: never its parts, and never the conversation."""
+        standalone: str | None = None
+        if history:
+            async with self._slots:
+                standalone = await self._condenser.standalone(question, history, trace)
+            question = standalone
         query = RetrievalQuery(
             text=question,
             top_n=top_n,
             filters=self.answer_filters(filters, include_community),
+            tenant=tenant,
         )
         parts: Sequence[str] = [question]
         if self._gen.decompose_questions:
@@ -275,18 +301,18 @@ class GroundedAnswerer:
             retrieval, min_score=threshold, min_supporting=self._abst.min_supporting_chunks
         )
         if reason is not None:
-            return _Prepared(retrieval, (), None, reason)
+            return _Prepared(retrieval, (), None, reason, standalone)
         context = select_context(
             retrieval.candidates,
             max_tokens=self._gen.max_context_tokens,
             min_score=self._gen.context_min_score,
             max_chunks=self._gen.max_context_chunks,
         )
-        return _Prepared(retrieval, context, build_prompt(question, context), None)
+        return _Prepared(retrieval, context, build_prompt(question, context), None, standalone)
 
     def _gated(self, prep: _Prepared, trace: TraceRecorder) -> AnswerOutcome:
         assert prep.gate is not None
-        return self._outcome(abstain(prep.gate), prep.retrieval, (), None, trace)
+        return self._outcome(abstain(prep.gate), prep, None, trace)
 
     def _verify(
         self, prompt: Prompt, raw: str, completion: Completion, trace: TraceRecorder
@@ -354,16 +380,16 @@ class GroundedAnswerer:
     def _outcome(
         self,
         answer: GroundedAnswer,
-        retrieval: RetrievalResult,
-        context: tuple[ScoredChunk, ...],
+        prep: _Prepared,
         verification: CitationVerification | None,
         trace: TraceRecorder,
     ) -> AnswerOutcome:
         return AnswerOutcome(
             answer=answer,
-            retrieval=retrieval,
-            context=context,
+            retrieval=prep.retrieval,
+            context=prep.context,
             verification=verification,
+            standalone_question=prep.standalone,
             trace=QueryTrace(
                 request_id=trace.request_id,
                 timings=tuple(trace.timings),

@@ -38,7 +38,7 @@ async def ingest(
     Either way ingestion is idempotent: unchanged documents are skipped without re-embedding.
     """
     if wait:
-        outcomes = await c.ingestion.ingest(body.documents, body.chunking)
+        outcomes = await c.ingestion.ingest(body.documents, body.chunking, tenant=principal.tenant)
         log.info(
             "ingest.completed",
             documents=len(outcomes),
@@ -54,24 +54,26 @@ async def ingest(
         body.chunking,
         max_attempts=c.settings.ingest.max_attempts,
         submitted_by=principal.label,
+        tenant=principal.tenant,
+        priority=body.priority,
     )
-    log.info("job.enqueued", job_id=job.job_id, documents=len(job.documents))
+    log.info("job.enqueued", job_id=job.job_id, documents=len(job.documents), priority=job.priority)
     view = JobView.of(job)
     response.headers["Location"] = view.status_url
     return view
 
 
 @router.get("/documents/{doc_id}", response_model=Document)
-async def get_document(doc_id: str, c: ContainerDep, _: QueryScope) -> Document:
-    doc = await c.store.get_document(doc_id)
+async def get_document(doc_id: str, c: ContainerDep, principal: QueryScope) -> Document:
+    doc = await c.store.get_document(doc_id, tenant=principal.tenant)
     if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"document {doc_id!r} not found")
     return doc
 
 
 @router.delete("/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document(doc_id: str, c: ContainerDep, _: IngestScope) -> Response:
-    if not await c.store.delete_document(doc_id):
+async def delete_document(doc_id: str, c: ContainerDep, principal: IngestScope) -> Response:
+    if not await c.store.delete_document(doc_id, tenant=principal.tenant):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"document {doc_id!r} not found")
     log.info("document.deleted", doc_id=doc_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

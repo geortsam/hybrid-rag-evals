@@ -5,6 +5,7 @@
 /migrations
 /evals/*
 !/evals/corpus
+!/evals/vectors
 /evals/corpus/*
 !/evals/corpus/orbitra_v2
 /docker-compose*.yml

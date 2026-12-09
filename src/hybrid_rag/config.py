@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from hybrid_rag.domain.models import ChunkingConfig
+from hybrid_rag.domain.models import DEFAULT_TENANT, ChunkingConfig, TenantId
 
 
 class _Section(BaseModel):
@@ -45,6 +45,12 @@ class EmbeddingSettings(_Section):
     # Asymmetric models want task prefixes, e.g. nomic: "search_query: " / "search_document: ".
     query_prefix: str = ""
     document_prefix: str = ""
+    vector_file: Path | None = Field(
+        default=None,
+        description="Passage vectors made ahead of time by `hybrid-rag vectors build`, for a "
+        "process that ingests a fixed corpus at startup (the in-memory demo). Passages found "
+        "there are not embedded again; it is ignored if it was made with another model.",
+    )
 
 
 class LLMSettings(_Section):
@@ -112,6 +118,12 @@ class GenerationSettings(_Section):
         "merge (after every ranking's best passage, two of its passages for each one from a "
         "part), so a bad split cannot push out what the whole question finds near the top. "
         "One more rerank per split question.",
+    )
+    history_turns: Annotated[int, Field(ge=1, le=8)] = Field(
+        default=4,
+        description="Earlier turns of a conversation used to rewrite a follow-up question "
+        "(the most recent ones). Only requests that send history pay for the rewrite: one "
+        "small model call.",
     )
     include_community_sources: bool = Field(
         default=False,
@@ -253,6 +265,7 @@ class StaticKey(_Section):
     prefix: Annotated[str, Field(pattern=r"^[0-9a-f]{8}$")]
     scopes: tuple[Literal["query", "ingest", "admin"], ...] = Field(min_length=1)
     rate_limit_per_minute: Annotated[int, Field(ge=1)] | None = None
+    tenant: TenantId = DEFAULT_TENANT
 
 
 class AuthSettings(_Section):

@@ -10,13 +10,20 @@ from hybrid_rag.storage.base import ChunkStore
 
 
 def build_embedder(s: EmbeddingSettings) -> EmbeddingProvider:
+    embedder: EmbeddingProvider
     if s.kind == "fake":
         from hybrid_rag.providers.fakes import HashingEmbedder
 
-        return HashingEmbedder(dimensions=s.dimensions, model=s.model)
-    from hybrid_rag.providers.openai_compat import OpenAICompatibleEmbedder
+        embedder = HashingEmbedder(dimensions=s.dimensions, model=s.model)
+    else:
+        from hybrid_rag.providers.openai_compat import OpenAICompatibleEmbedder
 
-    return OpenAICompatibleEmbedder(s)
+        embedder = OpenAICompatibleEmbedder(s)
+    if s.vector_file is not None:
+        from hybrid_rag.providers.vector_file import with_vector_file
+
+        embedder = with_vector_file(embedder, s.vector_file, document_prefix=s.document_prefix)
+    return embedder
 
 
 def reranker_name(s: RerankerSettings) -> str | None:

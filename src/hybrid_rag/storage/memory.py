@@ -1,7 +1,8 @@
 """In-process store: exact cosine search over a numpy matrix + BM25 inverted index.
 
 Used by unit/integration tests and demos. Exact (brute-force) dense search makes it a
-useful oracle for checking HNSW recall of the Postgres backend.
+useful oracle for checking HNSW recall of the Postgres backend. Everything is keyed by
+storage ids and keys, which include the tenant.
 """
 
 import asyncio
@@ -19,9 +20,10 @@ from hybrid_rag.domain.models import (
     Metadata,
     SpaceSpec,
     SpaceStatus,
+    storage_id,
 )
 from hybrid_rag.storage.base import (
-    HNSW_MAX_DIMS,
+    MAX_DIMS,
     SearchHit,
     SpaceError,
     SpacesChangedError,
@@ -58,9 +60,9 @@ class InMemoryChunkStore:
     (see :class:`~hybrid_rag.spaces.router.SpaceRouter`), as `db migrate` does in Postgres."""
 
     def __init__(self) -> None:
-        self._docs: dict[str, Document] = {}
-        self._chunks: dict[str, Chunk] = {}
-        self._by_doc: dict[str, list[str]] = {}
+        self._docs: dict[str, Document] = {}  # by storage id
+        self._chunks: dict[str, Chunk] = {}  # by storage key
+        self._by_doc: dict[str, list[str]] = {}  # storage id -> storage keys
         self._spaces: dict[int, _Space] = {}
         self._next_space = 1
         self._bm25 = BM25Index()
@@ -72,8 +74,8 @@ class InMemoryChunkStore:
         self, document: Document, chunks: Sequence[Chunk], vectors: SpaceVectors
     ) -> None:
         for c in chunks:
-            if c.doc_id != document.doc_id:
-                raise StoreError(f"chunk {c.key} does not belong to {document.doc_id}")
+            if c.doc_id != document.doc_id or c.tenant != document.tenant:
+                raise StoreError(f"chunk {c.storage_key} does not belong to {document.storage_id}")
         async with self._lock:
             if not self._spaces:
                 raise SpaceError("no embedding space yet: create one before writing")
@@ -87,19 +89,20 @@ class InMemoryChunkStore:
                     raise StoreError("chunks and embeddings must align")
                 dims = self._spaces[sid].info.dimensions
                 units[sid] = [_unit(v, dims) for v in vecs]
-            self._drop(document.doc_id)
-            self._docs[document.doc_id] = document
-            self._by_doc[document.doc_id] = [c.key for c in chunks]
+            sid_ = document.storage_id
+            self._drop(sid_)
+            self._docs[sid_] = document
+            self._by_doc[sid_] = [c.storage_key for c in chunks]
             for i, c in enumerate(chunks):
-                self._chunks[c.key] = c
-                self._bm25.add(c.key, c.text)
+                self._chunks[c.storage_key] = c
+                self._bm25.add(c.storage_key, c.text)
                 for sid, space in self._spaces.items():
-                    space.vectors[c.key] = units[sid][i]
+                    space.vectors[c.storage_key] = units[sid][i]
             self._invalidate()
 
-    def _drop(self, doc_id: str) -> bool:
-        keys = self._by_doc.pop(doc_id, None)
-        existed = self._docs.pop(doc_id, None) is not None
+    def _drop(self, stored_id: str) -> bool:
+        keys = self._by_doc.pop(stored_id, None)
+        existed = self._docs.pop(stored_id, None) is not None
         for key in keys or []:
             self._chunks.pop(key, None)
             self._bm25.remove(key)
@@ -112,30 +115,41 @@ class InMemoryChunkStore:
         for space in self._spaces.values():
             space.matrix = None
 
-    async def set_fingerprint(self, doc_id: str, old: str, new: str) -> bool:
+    async def set_fingerprint(self, doc_id: str, old: str, new: str, *, tenant: str) -> bool:
         async with self._lock:
-            doc = self._docs.get(doc_id)
+            stored = storage_id(tenant, doc_id)
+            doc = self._docs.get(stored)
             if doc is None or doc.ingest_fingerprint != old:
                 return False
-            self._docs[doc_id] = doc.model_copy(update={"ingest_fingerprint": new})
+            self._docs[stored] = doc.model_copy(update={"ingest_fingerprint": new})
             return True
 
-    async def delete_document(self, doc_id: str) -> bool:
+    async def delete_document(self, doc_id: str, *, tenant: str) -> bool:
         async with self._lock:
-            return self._drop(doc_id)
+            return self._drop(storage_id(tenant, doc_id))
 
     # ------------------------------------------------------------------- reads ---
 
-    async def get_document(self, doc_id: str) -> Document | None:
-        return self._docs.get(doc_id)
+    async def get_document(self, doc_id: str, *, tenant: str) -> Document | None:
+        return self._docs.get(storage_id(tenant, doc_id))
 
-    async def count_chunks(self, doc_id: str | None = None) -> int:
-        if doc_id is None:
+    async def count_chunks(self, doc_id: str | None = None, *, tenant: str | None = None) -> int:
+        if doc_id is not None:
+            if tenant is None:
+                raise StoreError("counting a document's chunks needs its tenant")
+            return len(self._by_doc.get(storage_id(tenant, doc_id), []))
+        if tenant is None:
             return len(self._chunks)
-        return len(self._by_doc.get(doc_id, []))
+        return sum(1 for c in self._chunks.values() if c.tenant == tenant)
 
-    async def get_chunks(self, keys: Sequence[str]) -> dict[str, Chunk]:
-        return {k: self._chunks[k] for k in keys if k in self._chunks}
+    async def get_chunks(self, keys: Sequence[str], *, tenant: str) -> dict[str, Chunk]:
+        found: dict[str, Chunk] = {}
+        for key in keys:
+            doc_id, _, chunk_id = key.rpartition(":")
+            chunk = self._chunks.get(f"{storage_id(tenant, doc_id)}:{chunk_id}")
+            if chunk is not None:
+                found[key] = chunk
+        return found
 
     async def sample_chunks(self, limit: int) -> list[Chunk]:
         keys = sorted(self._chunks, key=lambda k: hashlib.md5(k.encode()).hexdigest())
@@ -148,6 +162,7 @@ class InMemoryChunkStore:
         filters: Metadata | None = None,
         *,
         space_id: int,
+        tenant: str,
     ) -> list[SearchHit]:
         space = self._space(space_id)
         q = np.asarray(embedding, dtype=np.float32)
@@ -164,19 +179,23 @@ class InMemoryChunkStore:
         sims = space.matrix @ (q / norm if norm else q)
         ranked = sorted(
             (
-                (float(s), key)
+                (float(s), self._chunks[key].key, key)
                 for s, key in zip(sims.tolist(), space.matrix_keys, strict=True)
-                if matches(self._chunks[key].metadata, filters)
+                if self._visible(key, tenant, filters)
             ),
             key=lambda sk: (-sk[0], sk[1]),
         )
-        return [SearchHit(self._chunks[key], score) for score, key in ranked[:k]]
+        return [SearchHit(self._chunks[key], score) for score, _, key in ranked[:k]]
+
+    def _visible(self, key: str, tenant: str, filters: Metadata | None) -> bool:
+        chunk = self._chunks[key]
+        return chunk.tenant == tenant and matches(chunk.metadata, filters)
 
     async def lexical_search(
-        self, query: str, k: int, filters: Metadata | None = None
+        self, query: str, k: int, filters: Metadata | None = None, *, tenant: str
     ) -> list[SearchHit]:
-        allow = (lambda key: matches(self._chunks[key].metadata, filters)) if filters else None
-        return [SearchHit(self._chunks[key], s) for key, s in self._bm25.search(query, k, allow)]
+        hits = self._bm25.search(query, k, lambda key: self._visible(key, tenant, filters))
+        return [SearchHit(self._chunks[key], s) for key, s in hits]
 
     # ------------------------------------------------------------- embedding spaces ---
 
@@ -190,8 +209,8 @@ class InMemoryChunkStore:
         return [s.info for _, s in sorted(self._spaces.items())]
 
     async def create_space(self, spec: SpaceSpec, *, active: bool = False) -> EmbeddingSpace:
-        if spec.dimensions > HNSW_MAX_DIMS:
-            raise SpaceError(f"{spec.describe()} exceeds the HNSW limit of {HNSW_MAX_DIMS} dims")
+        if spec.dimensions > MAX_DIMS:
+            raise SpaceError(f"{spec.describe()} exceeds the limit of {MAX_DIMS} dims")
         async with self._lock:
             if any(s.info.spec == spec for s in self._spaces.values()):
                 raise SpaceError(f"a space for {spec.describe()} already exists")

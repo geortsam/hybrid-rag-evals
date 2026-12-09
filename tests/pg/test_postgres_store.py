@@ -39,11 +39,15 @@ async def test_rankings_match_in_memory_oracle(pg_store: PostgresChunkStore) -> 
     settings = RetrievalSettings(dense_k=10, lexical_k=10, rerank_candidates=10, rerank_top_n=5)
     for q in ["What does error E-4012 mean?", "refund within 30 days", "hardware security keys"]:
         vec = (await embedder.embed_query(q)).vectors[0]
-        pg_dense = [h.chunk.key for h in await pg_store.dense_search(vec, 5, space_id=1)]
-        mem_dense = [h.chunk.key for h in await mem.dense_search(vec, 5, space_id=1)]
+        pg_dense = [
+            h.chunk.key for h in await pg_store.dense_search(vec, 5, space_id=1, tenant="default")
+        ]
+        mem_dense = [
+            h.chunk.key for h in await mem.dense_search(vec, 5, space_id=1, tenant="default")
+        ]
         assert pg_dense == mem_dense
-        pg_lex = await pg_store.lexical_search(q, 5)
-        mem_lex = await mem.lexical_search(q, 5)
+        pg_lex = await pg_store.lexical_search(q, 5, tenant="default")
+        mem_lex = await mem.lexical_search(q, 5, tenant="default")
         assert pg_lex[0].chunk.key == mem_lex[0].chunk.key
         assert {h.chunk.key for h in pg_lex} == {h.chunk.key for h in mem_lex}
 

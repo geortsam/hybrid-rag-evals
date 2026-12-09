@@ -135,6 +135,7 @@ def static_records(auth: AuthSettings) -> list[ApiKeyRecord]:
             key_sha256=k.key_sha256,
             scopes=k.scopes,
             rate_limit_per_minute=k.rate_limit_per_minute,
+            tenant=k.tenant,
         )
         for k in auth.static_keys
     ]

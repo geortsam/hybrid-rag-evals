@@ -56,7 +56,7 @@ async def test_upgrading_a_single_space_database(pg_url: str, tmp_path: Path) ->
         document_prefix="search_document: ",
         query_prefix="search_query: ",
     )
-    assert applied == ["0005_embedding_spaces"]
+    assert applied[0] == "0005_embedding_spaces"  # later migrations follow
     async with await psycopg.AsyncConnection.connect(pg_url) as conn:
         cur = await conn.execute(
             "SELECT (SELECT count(*) FROM chunks), (SELECT count(*) FROM chunk_embeddings), "
@@ -86,8 +86,12 @@ async def test_upgrading_a_single_space_database(pg_url: str, tmp_path: Path) ->
         await IngestionPipeline(mem, OLD, CHUNKING).ingest(CORPUS)
         for q in QUERIES:
             vec = (await OLD.embed_query(q)).vectors[0]
-            pg_keys = [h.chunk.key for h in await store.dense_search(vec, 5, space_id=1)]
-            mem_keys = [h.chunk.key for h in await mem.dense_search(vec, 5, space_id=1)]
+            pg_keys = [
+                h.chunk.key for h in await store.dense_search(vec, 5, space_id=1, tenant="default")
+            ]
+            mem_keys = [
+                h.chunk.key for h in await mem.dense_search(vec, 5, space_id=1, tenant="default")
+            ]
             assert pg_keys == mem_keys
 
         # Re-ingesting unchanged documents embeds nothing and upgrades their fingerprints.
@@ -95,7 +99,7 @@ async def test_upgrading_a_single_space_database(pg_url: str, tmp_path: Path) ->
         router = SpaceRouter(store, [SpaceEmbedder(space.spec, embedder)])
         outcomes = await IngestionPipeline(store, router, CHUNKING).ingest(CORPUS)
         assert {o.status for o in outcomes} == {"unchanged"} and embedder.calls == 0
-        doc = await store.get_document("billing")
+        doc = await store.get_document("billing", tenant="default")
         assert doc is not None
         sha = sha256_hex(normalize_text(CORPUS[0].text))
         assert doc.ingest_fingerprint == fingerprint(CORPUS[0], sha, CHUNKING)
@@ -113,15 +117,17 @@ async def test_dense_queries_use_the_space_index(
         await register_vector_async(conn)
         await conn.execute(
             "INSERT INTO documents (doc_id, title, mime_type, content_sha256, "
-            "ingest_fingerprint, created_at, updated_at) "
-            "VALUES ('d', 'D', 'text/plain', repeat('0', 64), 'fp', now(), now())"
+            "ingest_fingerprint, created_at, updated_at, tenant) "
+            "VALUES ('d', 'D', 'text/plain', repeat('0', 64), 'fp', now(), now(), 'default'), "
+            "('acme/d', 'D', 'text/plain', repeat('0', 64), 'fp', now(), now(), 'acme')"
         )
-        await conn.execute(
+        await conn.execute(  # 3,000 chunks in the default tenant, 3 in a small one
             "INSERT INTO chunks (chunk_key, doc_id, chunk_id, ordinal, doc_title, text, "
-            "char_start, char_end, token_count, metadata) "
-            "SELECT 'd:c' || lpad(i::text, 4, '0'), 'd', 'c' || lpad(i::text, 4, '0'), i, 'D', "
-            "'text ' || i, i * 10, i * 10 + 5, 1, '{\"trust\": \"official\"}'::jsonb "
-            "FROM generate_series(0, 2999) i"
+            "char_start, char_end, token_count, metadata, tenant) "
+            "SELECT p || 'd:c' || lpad(i::text, 4, '0'), p || 'd', 'c' || lpad(i::text, 4, '0'), "
+            "i, 'D', 'text ' || i, i * 10, i * 10 + 5, 1, '{\"trust\": \"official\"}'::jsonb, t "
+            "FROM (VALUES ('', 'default', 2999), ('acme/', 'acme', 2)) v(p, t, n), "
+            "generate_series(0, n) i"
         )
         await conn.execute(  # a different random vector per row (the subquery is correlated)
             "INSERT INTO chunk_embeddings (space_id, chunk_key, embedding) "
@@ -135,12 +141,18 @@ async def test_dense_queries_use_the_space_index(
         for filters in ({}, {"trust": "official"}):
             cur = await conn.execute(
                 "EXPLAIN " + dense_sql(1, DIMS, filtered=bool(filters)),
-                {"q": q, "k": 50, "f": Jsonb(filters)},
+                {"q": q, "k": 50, "t": "default", "f": Jsonb(filters)},
             )
             plan = "\n".join(r[0] for r in await cur.fetchall())
             assert f"Index Scan using {index_name(1)}" in plan, plan
-    hits = await pg_store.dense_search(q.tolist(), 50, {"trust": "official"}, space_id=1)
+    hits = await pg_store.dense_search(
+        q.tolist(), 50, {"trust": "official"}, space_id=1, tenant="default"
+    )
     assert len(hits) == 50  # iterative scan: a filter does not starve the result
+    # A small tenant among many rows still gets all of its own chunks, and only those.
+    small = await pg_store.dense_search(q.tolist(), 50, space_id=1, tenant="acme")
+    assert sorted(h.chunk.key for h in small) == ["d:c0000", "d:c0001", "d:c0002"]
+    assert {h.chunk.tenant for h in small} == {"acme"}
 
 
 async def test_settings_may_name_any_live_space(
@@ -283,7 +295,7 @@ async def test_bm25_queries_use_the_top_k_scan(
     tie-breaker column in ORDER BY it fetches every match, nearly the whole table for a
     question full of common words: the bottleneck the load test found."""
     await IngestionPipeline(pg_store, OLD, CHUNKING).ingest(CORPUS)
-    params = {"q": "What is the policy for refunds", "n": 10}
+    params = {"q": "What is the policy for refunds", "n": 10, "t": "default"}
     async with await psycopg.AsyncConnection.connect(migrated_url) as conn:
         for filters in ({}, {"trust": "official"}):
             cur = await conn.execute(
@@ -298,7 +310,7 @@ async def test_bm25_queries_use_the_top_k_scan(
             params,
         )
         assert "TopK" not in "\n".join(r[0] for r in await cur.fetchall())
-    hits = await pg_store.lexical_search("What is the policy for refunds", 3)
+    hits = await pg_store.lexical_search("What is the policy for refunds", 3, tenant="default")
     assert [h.score for h in hits] == sorted((h.score for h in hits), reverse=True)
 
 

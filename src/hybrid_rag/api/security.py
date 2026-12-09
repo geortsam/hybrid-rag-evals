@@ -8,6 +8,10 @@ name and prefix.
 
 With ``public_query`` on, a request without a key may use the query routes as ``public``,
 limited per client address; presenting a key, even a bad one, always takes the key path.
+
+Every principal belongs to one tenant: a key to the tenant it was created for, callers
+without a key (auth off, or public) to the default tenant. Routes pass the principal's
+tenant to every read and write, so a key never sees another tenant's documents or jobs.
 """
 
 from collections.abc import Awaitable, Callable
@@ -20,6 +24,7 @@ from fastapi import Depends, Request, Response
 from hybrid_rag.api.container import Container
 from hybrid_rag.api.deps import get_container
 from hybrid_rag.auth.keys import ApiKeyRecord, Scope, matches, prefix_of
+from hybrid_rag.domain.models import DEFAULT_TENANT
 
 _TOUCH_EVERY_S = 60.0
 
@@ -40,6 +45,7 @@ class Principal:
     name: str
     prefix: str | None  # None when auth is disabled
     scopes: tuple[Scope, ...]
+    tenant: str = DEFAULT_TENANT
 
     @property
     def label(self) -> str:
@@ -105,13 +111,16 @@ def require(scope: Scope) -> Callable[..., Awaitable[Principal]]:
             return PUBLIC
         record = await _authenticate(request, c)
         request.state.principal = f"{record.name} ({record.prefix})"
+        request.state.tenant = record.tenant
         if not record.allows(scope):
             raise AuthError(403, "forbidden", f"this key lacks the {scope!r} scope")
         await _rate_limit(
             c, record.key_id, record.rate_limit_per_minute or auth.requests_per_minute, response
         )
         await _touch(c, record)
-        return Principal(name=record.name, prefix=record.prefix, scopes=record.scopes)
+        return Principal(
+            name=record.name, prefix=record.prefix, scopes=record.scopes, tenant=record.tenant
+        )
 
     return dependency
 

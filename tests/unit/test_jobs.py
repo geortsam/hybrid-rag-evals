@@ -67,7 +67,7 @@ def worker_for(
 async def test_worker_ingests_and_records_outcomes() -> None:
     queue = InMemoryJobQueue()
     w, store = worker_for(queue, HashingEmbedder(DIMS))
-    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by="ci")
+    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by="ci", tenant="default")
     assert await w.run_once() is not None
     done = await queue.get(job.job_id)
     assert done is not None and done.status == "succeeded" and done.attempts == 1
@@ -81,7 +81,7 @@ async def test_transient_failures_are_retried_after_backoff() -> None:
     queue = InMemoryJobQueue(clock=clock)
     embedder = HashingEmbedder(DIMS)
     w, _ = worker_for(queue, embedder)
-    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by=None)
+    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by=None, tenant="default")
     embedder.fail_next = True  # one embedding outage
     first = await w.run_once()
     assert first is not None and first.status == "queued" and first.attempts == 1
@@ -98,7 +98,7 @@ async def test_bad_input_fails_at_once_without_retrying() -> None:
     queue = InMemoryJobQueue()
     w, _ = worker_for(queue, HashingEmbedder(DIMS))
     blank = DocumentIn(doc_id="blank", title="Blank", text="   \n  ")
-    await queue.enqueue([blank], None, max_attempts=5, submitted_by=None)
+    await queue.enqueue([blank], None, max_attempts=5, submitted_by=None, tenant="default")
     failed = await w.run_once()
     assert failed is not None and failed.status == "failed" and failed.attempts == 1
     assert failed.last_error and failed.last_error.startswith("IngestError")
@@ -114,7 +114,7 @@ async def test_attempts_run_out_into_the_dead_letter_list() -> None:
     clock = FakeClock()
     queue = InMemoryJobQueue(clock=clock)
     w, _ = worker_for(queue, AlwaysDown(DIMS))
-    job = await queue.enqueue(DOCS, None, max_attempts=2, submitted_by=None)
+    job = await queue.enqueue(DOCS, None, max_attempts=2, submitted_by=None, tenant="default")
     await w.run_once()
     clock.now += timedelta(seconds=60)
     final = await w.run_once()
@@ -132,7 +132,7 @@ async def test_heartbeat_keeps_the_lease_while_working() -> None:
     queue = InMemoryJobQueue()  # real clock: the lease is shorter than the work
     w, _ = worker_for(queue, SlowEmbedder(DIMS), lease_s=5.0)
     w.settings = w.settings.model_copy(update={"lease_s": 0.09})  # beat every 0.03 s
-    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by=None)
+    job = await queue.enqueue(DOCS, None, max_attempts=3, submitted_by=None, tenant="default")
     stolen = asyncio.create_task(_try_to_steal(queue, job.job_id))
     done = await w.run_once()
     assert done is not None and done.status == "succeeded" and done.attempts == 1
@@ -153,7 +153,8 @@ async def test_run_drains_the_queue_until_stopped() -> None:
     w, store = worker_for(queue, HashingEmbedder(DIMS), poll_interval_s=0.01)
     other = DocumentIn(doc_id="errors", title="Errors", text="ORB-4012 means expired.")
     jobs = [
-        await queue.enqueue([d], None, max_attempts=3, submitted_by=None) for d in (*DOCS, other)
+        await queue.enqueue([d], None, max_attempts=3, submitted_by=None, tenant="default")
+        for d in (*DOCS, other)
     ]
     stop = asyncio.Event()
     task = asyncio.create_task(w.run(stop))
@@ -164,5 +165,37 @@ async def test_run_drains_the_queue_until_stopped() -> None:
         await asyncio.sleep(0.01)
     stop.set()
     await asyncio.wait_for(task, timeout=1.0)
-    assert await store.get_document("billing") is not None
-    assert await store.get_document("errors") is not None
+    assert await store.get_document("billing", tenant="default") is not None
+    assert await store.get_document("errors", tenant="default") is not None
+
+
+class SnoopingEmbedder(HashingEmbedder):
+    """Reads the job's progress each time a document is embedded."""
+
+    def __init__(self, queue: InMemoryJobQueue) -> None:
+        super().__init__(DIMS)
+        self.queue = queue
+        self.seen: list[int] = []
+
+    async def embed_documents(self, texts: Sequence[str]) -> Embeddings:
+        jobs = await self.queue.list()
+        self.seen.append(jobs[0].processed)
+        return await super().embed_documents(texts)
+
+
+async def test_progress_is_visible_while_a_job_runs() -> None:
+    queue = InMemoryJobQueue()
+    embedder = SnoopingEmbedder(queue)
+    w, store = worker_for(queue, embedder)
+    docs = [
+        DocumentIn(doc_id=f"d{i}", title=f"D{i}", text=f"Document number {i}.") for i in range(3)
+    ]
+    job = await queue.enqueue(docs, None, max_attempts=3, submitted_by=None, tenant="acme")
+    done = await w.run_once()
+    assert embedder.seen == [0, 1, 2]  # each document is recorded before the next starts
+    assert done is not None and done.processed == 3 and done.result is not None
+    assert [o.doc_id for o in done.result] == ["d0", "d1", "d2"]
+    # Ingested into the job's tenant, not the default one.
+    assert await store.count_chunks(tenant="acme") == 3
+    assert await store.count_chunks(tenant="default") == 0
+    assert (await queue.get(job.job_id, tenant="acme")) == done

@@ -17,6 +17,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from hybrid_rag.domain.models import DEFAULT_TENANT, TenantId
+
 Scope = Literal["query", "ingest", "admin"]
 SCOPES: tuple[Scope, ...] = ("query", "ingest", "admin")
 KEY_PREFIX = "hrag_"
@@ -37,6 +39,10 @@ class ApiKeyRecord(BaseModel):
     scopes: tuple[Scope, ...] = Field(min_length=1)
     rate_limit_per_minute: int | None = Field(
         default=None, ge=1, description="Overrides the server default for this key."
+    )
+    tenant: TenantId = Field(
+        default=DEFAULT_TENANT,
+        description="The only tenant whose documents and jobs this key can see or change.",
     )
     created_at: datetime | None = None
     last_used_at: datetime | None = None
@@ -74,6 +80,7 @@ def generate_key(
     scopes: tuple[Scope, ...],
     *,
     rate_limit_per_minute: int | None = None,
+    tenant: str = DEFAULT_TENANT,
     now: datetime | None = None,
 ) -> NewKey:
     prefix = secrets.token_hex(4)
@@ -86,6 +93,7 @@ def generate_key(
         key_sha256=hash_key(key),
         scopes=tuple(dict.fromkeys(scopes)),
         rate_limit_per_minute=rate_limit_per_minute,
+        tenant=tenant,
         created_at=now,
     )
     return NewKey(key=key, record=record)

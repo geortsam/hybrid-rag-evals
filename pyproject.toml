@@ -40,6 +40,8 @@ rerank-local = ["sentence-transformers>=3.0"]
 anthropic = ["anthropic>=0.40"]
 # Extra ingestion formats.
 pdf = ["pypdf>=4.3"]
+# Browser tests of the web page (then: playwright install chromium).
+browser = ["pytest-playwright>=0.7"]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=1.5",
@@ -102,11 +104,13 @@ warn_required_dynamic_aliases = true
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-ra --strict-markers -m 'not pg and not live'"
+addopts = "-ra --strict-markers -m 'not pg and not live and not browser and not network'"
 markers = [
   "integration: multi-component tests, still offline (in-memory store, fake providers)",
   "pg: requires Docker / a real Postgres (testcontainers); excluded by default",
   "live: hits a real model endpoint; never runs in CI",
+  "browser: the web page in headless Chromium (pip install -e .[browser]; playwright install chromium)",
+  "network: downloads public data, such as a tokenizer; excluded by default",
 ]
 
 [tool.coverage.run]

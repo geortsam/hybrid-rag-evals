@@ -18,7 +18,13 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from hybrid_rag.domain.models import Chunk, ChunkingConfig, Metadata, chunk_id_for
+from hybrid_rag.domain.models import (
+    DEFAULT_TENANT,
+    Chunk,
+    ChunkingConfig,
+    Metadata,
+    chunk_id_for,
+)
 from hybrid_rag.ingestion.tokenizers import Tokenizer, get_tokenizer
 
 CHUNKER_VERSION = "1"  # bump to force re-chunking of unchanged documents
@@ -195,6 +201,7 @@ def chunk_document(
     config: ChunkingConfig,
     metadata: Metadata | None = None,
     tokenizer: Tokenizer | None = None,
+    tenant: str = DEFAULT_TENANT,
 ) -> list[Chunk]:
     """Chunk already-normalised text (see :func:`hybrid_rag.text.normalize_text`)."""
     tok = tokenizer or get_tokenizer(config.tokenizer)
@@ -220,6 +227,7 @@ def chunk_document(
                     token_count=tok.count(body),
                     section_path=section.path,
                     metadata=dict(metadata or {}),
+                    tenant=tenant,
                 )
             )
     return chunks
